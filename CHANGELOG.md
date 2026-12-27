@@ -20,6 +20,11 @@ optional LAN magic packet for sleep and hibernate.
   `python -m remotecontrol pairing` and the host PAIRING line print `mac` and
   `helper_port`; host gains `--helper-port` and `--no-helper`. The MAC is LAN
   data only and is never sent in wake packets.
+- **DXGI capture works on a fresh install:** `requirements.txt` listed
+  `dxcam` without the `[cv2]` extra. `DxgiCapture` needs OpenCV, so on
+  Windows it failed with `No module named 'cv2'` and `--capture auto` fell
+  back to `mss` without a message. The requirement is now
+  `dxcam[cv2]>=0.3.0; sys_platform == "win32"`.
 - **Live helper port switch:** `pairing --helper-port N` now saves
   `helper_port` in `pairing.json` (default 47822, 0 = helper off);
   `pairing --no-helper` saves 0. A running host updates its LAN beacon and a
@@ -62,6 +67,12 @@ optional LAN magic packet for sleep and hibernate.
 ### Verified
 
 - Python: 114 tests pass (1 skip on Windows), including 12 beacon tests.
+- DXGI capture: Windows 10 laptop (Intel Core i3-6006U, 1366x768), host
+  `--capture dxgis --injector win`, reference client 10 s on loopback:
+  599 frames, 59.9 fps, 0 dropped, 0 keyframe requests, 0 inputs lost, e2e
+  avg 9.35-10.15 ms, host avg capture 0.0 ms, avg encode 4.9 ms (libx264).
+  Before the fix, `--capture dxgis` failed with
+  `ModuleNotFoundError: No module named 'cv2'`.
 - Android: `assembleDebug testDebugUnitTest` passes with 23 JVM tests
   (17 protocol parity tests and 6 beacon/magic-packet tests).
 - `scripts/setup_windows.ps1` parses without errors.
