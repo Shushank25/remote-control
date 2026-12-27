@@ -3,6 +3,7 @@ package com.example.remotecontrol
 import android.app.Activity
 import android.content.Context
 import android.content.Intent
+import android.content.pm.ApplicationInfo
 import android.graphics.Color
 import android.net.ConnectivityManager
 import android.net.Network
@@ -151,7 +152,10 @@ class SessionActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         // Block screenshots and screen recording of the remote desktop.
-        window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        // Debug builds skip this so testers can take screenshots.
+        if ((applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) == 0) {
+            window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        }
         setContentView(R.layout.activity_session)
         enterFullscreen()
 
