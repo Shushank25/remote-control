@@ -51,6 +51,10 @@ optional LAN magic packet for sleep and hibernate.
   sleep or hibernate. No new permission.
 - **Beacon discovery** reads the MAC and helper port from the new fields and
   still works with old beacons (`Beacon.kt`).
+- **Screenshots in debug builds:** `FLAG_SECURE` now applies only to
+  non-debuggable builds (`MainActivity.kt`, `SessionActivity.kt`). Release
+  builds still block screenshots and screen recording. README gets a demo
+  GIF and a session screenshot in `docs/images/`.
 
 ### Setup script and docs
 

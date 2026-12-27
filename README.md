@@ -5,10 +5,18 @@ local network or Tailscale.
 
 [![CI](https://github.com/gaurav09x/remote-control/actions/workflows/ci.yml/badge.svg)](https://github.com/gaurav09x/remote-control/actions/workflows/ci.yml)
 
+![Drag a text selection on the Windows desktop from an Android phone](docs/images/demo.gif)
+
+*Drag on the phone selects text on the Windows desktop (demo, 7 s).*
+
+![RemoteControl session on an Android phone](docs/images/screenshot.png)
+
+*The phone shows the live Windows desktop in landscape. The controls and stats overlay hide after 4 seconds.*
+
 ## Features
 
 - **Fast direct touch:** tap, drag, long press (right click), two-finger scroll,
-  zoom (80% to 400%) and pan on the live desktop.
+  zoom (80% to 400%), and pan on the live desktop.
 - **Encrypted transport:** UDP with ChaCha20-Poly1305, a 128-bit pairing token,
   PBKDF2-SHA256 (600,000 rounds) and separate keys per direction.
 - **Easy pairing:** remembered pairing on both sides, plus a LAN beacon so the
@@ -319,9 +327,10 @@ Details and limits: [docs/TESTING.md](docs/TESTING.md).
   from sleep on the same LAN.
 - Failed pairing attempts are rate-limited: 10 failures from one IP within 60
   seconds block that IP for 60 seconds.
-- The phone app blocks screenshots (`FLAG_SECURE`), has Android backup and
-  cleartext traffic turned off, and stores pairing details with a key held in
-  the Android Keystore.
+- Release builds of the phone app block screenshots and screen recording
+  (`FLAG_SECURE`). Debug builds skip this flag so testers can take screenshots.
+  The app has Android backup and cleartext traffic turned off, and stores
+  pairing details with a key held in the Android Keystore.
 - Known limits: no forward secrecy, no PAKE, and relay control messages are
   unauthenticated (payloads stay end-to-end encrypted).
 
