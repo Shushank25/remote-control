@@ -100,6 +100,7 @@ rig below.
 | Android app on API 30 emulator | APK installed, UI form filled via `adb input`, host on `0.0.0.0:47800`, app connected to `10.0.2.2`, software `goldfish` H.264 decoder at 640x360@15 | Live video in SurfaceView, stats overlay with sane fps/ping/decode/e2e, touch/text/key input reached the host, cursor echoes received, foreground service `isForeground=true` |
 | Network emulator | `netem_demo.py`: 720p60 5 s through 20 ms delay +-5 ms jitter, 0.2% loss | 277 frames (55.4 fps), 7 dropped, 8 keyframes, e2e p50 38.6 ms, p99 65.8 ms, input RTT p50 45.3 ms, 0 inputs lost || QR scan on a real phone | Debug APK on a Xiaomi phone (Android 12, MIUI 14) on mobile data, laptop on a different network, both on Tailscale. QR image shown on a second screen, phone camera scanned it in the app. | **Pass, 2026-12-28.** Camera preview stayed upright in portrait and landscape. The scan filled the fields (code, host id, address, port, MAC) with the laptop Tailscale address. The app connected: host log showed `client connected` and frames and inputs flowed. |
 | QR scan on the same Wi-Fi LAN | Debug APK on the same Xiaomi phone (Android 12, MIUI 14) and the laptop on the same Wi-Fi network, no Tailscale. Host showed the `--qr` image on the laptop screen; the phone camera scanned it in the app. | **Pass, 2026-12-28.** The scan filled the fields with the laptop LAN address. The app connected: host log showed `client connected` from the phone Wi-Fi address and frames flowed (68370 to 68727). A later QR scan session on the same LAN applied touch input: phone taps sent left clicks (left down/up 288 to 292, moves 3117 to 3123, inputs 3733 to 3747; keys stayed 30). Frames flowed (72047 to 86424). |
+| Clipboard text on a real phone | Debug APK on the Xiaomi phone (Android 12, MIUI 14) on the same Wi-Fi LAN. Test host on UDP 47850 with an explicit code. Phone sent 1 Paste and 3 Get clip. | **Pass, 2026-12-28.** Host log showed `clipboard_sets` 1 and `clipboard_gets` 3, with no clipboard errors. The phone got the laptop clipboard text, and the laptop got the phone clipboard text. |
 
 ### Bugs the emulator test found (both fixed)
 
@@ -115,7 +116,7 @@ rig below.
 
 ## What is NOT tested
 
-1. **Real Android phone**: covered on test devices (Android 14 and Android 12 / MIUI 14, Wi-Fi). Still open: two-finger scroll, the sleep magic packet check (see the wake checklist above), and other vendors' decoders are unknown. The QR scan screen ran on a real phone (see the rigs table above).
+1. **Real Android phone**: covered on test devices (Android 14 and Android 12 / MIUI 14, Wi-Fi). Still open: two-finger scroll, the sleep magic packet check (see the wake checklist above), and other vendors' decoders are unknown. The QR scan screen and the clipboard Paste / Get clip buttons ran on a real phone (see the rigs table above).
 2. **Windows agent**: DXGI capture (`DxgiCapture` via dxcam) ran on Windows
    10 with the reference client: 1366x768 desktop, 599 frames in 10 s
    (59.9 fps), 0 dropped, 0 inputs lost. `dxcam` needs OpenCV, so the
