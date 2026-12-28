@@ -20,8 +20,24 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="8dp"
-            android:text="Start the laptop agent and type its pairing code and host id here once. The app saves the laptop details and fills them in next time."
+            android:text="Start the laptop agent and type its pairing code and host id here once. The app saves the laptop details and fills them in next time. Save more than one laptop and pick it from the Saved laptops list."
             android:textSize="14sp" />
+
+        <Button
+            android:id="@+id/laptopsButton"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            android:text="Saved laptops" />
+
+        <EditText
+            android:id="@+id/nameInput"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            android:hint="Laptop name (for example Home PC)"
+            android:inputType="textCapWords"
+            android:singleLine="true" />
 
         <EditText
             android:id="@+id/hostInput"

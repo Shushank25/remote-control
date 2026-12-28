@@ -10,8 +10,10 @@ targetSdk 35.
    beacons and fills the fields, including the laptop MAC and wake helper port
    from the new beacon fields (old beacons still work). Beacons are matched by
    host ID, so on a shared network the app picks only your laptop. With no
-   host ID yet, it shows a list of the laptops that answered. A saved laptop is
-   filled in and connected automatically on a fresh launch. **Wake laptop**
+   host ID yet, it shows a list of the laptops that answered. The app keeps a
+   list of saved laptops, each with a name and its own encrypted entry; **Saved
+   laptops** picks one, renames it or deletes it. The last used laptop is filled
+   in and connected automatically on a fresh launch. **Wake laptop**
    sends a sealed wake request to the wake helper (Tailscale address if set,
    else laptop address, on the helper port) and connects when the host is
    ready. The optional **Also try a LAN wake-up packet** checkbox sends 3
@@ -99,6 +101,7 @@ app/src/main/java/com/example/remotecontrol/
   MainActivity.kt           connection form, saved pairing, beacon discovery, wake button
   Beacon.kt                 LAN beacon parser
   WakeClient.kt             wake request/ACK loop and WOL magic packet
-  PairingStore.kt           encrypted saved pairing (Android Keystore)
+  PairingStore.kt           encrypted saved laptop list (Android Keystore)
+  Laptops.kt                saved laptop list model and JSON (no Android types)
 app/src/test/java/.../ProtocolVectorsTest.kt   parity tests vs Python
 ```

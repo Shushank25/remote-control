@@ -34,6 +34,7 @@ class MainActivity : Activity() {
         }
         setContentView(R.layout.activity_main)
 
+        val nameInput = findViewById<EditText>(R.id.nameInput)
         val hostInput = findViewById<EditText>(R.id.hostInput)
         val portInput = findViewById<EditText>(R.id.portInput)
         val codeInput = findViewById<EditText>(R.id.codeInput)
@@ -46,6 +47,7 @@ class MainActivity : Activity() {
         val lanFallbackCheck = findViewById<CheckBox>(R.id.lanFallbackCheck)
         val connectButton = findViewById<Button>(R.id.connectButton)
         val scanQrButton = findViewById<Button>(R.id.scanQrButton)
+        val laptopsButton = findViewById<Button>(R.id.laptopsButton)
         val findButton = findViewById<Button>(R.id.findButton)
         val wakeButton = findViewById<Button>(R.id.wakeButton)
         val statusText = findViewById<TextView>(R.id.statusText)
@@ -55,9 +57,13 @@ class MainActivity : Activity() {
         codeInput.isSaveEnabled = false
         hostIdInput.isSaveEnabled = false
 
-        // Fill in the laptop details saved after the first connect.
-        var hasSavedLaptop = false
-        PairingStore.load(this)?.let { saved ->
+        // Saved laptops (#24). The last used one is filled in and connected
+        // automatically on a fresh launch.
+        var laptops = PairingStore.loadList(this)
+        var currentKey = laptops.active
+
+        fun fillFromSaved(saved: Saved) {
+            nameInput.setText(saved.name)
             hostInput.setText(saved.host)
             portInput.setText(saved.port.toString())
             codeInput.setText(saved.code)
@@ -68,8 +74,12 @@ class MainActivity : Activity() {
             macInput.setText(saved.mac)
             helperPortInput.setText(saved.helperPort.toString())
             lanFallbackCheck.isChecked = saved.lanFallback
+        }
+
+        val hasSavedLaptop = laptops.activeLaptop() != null
+        laptops.activeLaptop()?.let { saved ->
+            fillFromSaved(saved)
             statusText.text = "Saved laptop loaded. Tap Connect or Find laptop."
-            hasSavedLaptop = true
         }
 
         fun validCodeAndHost(): Boolean {
@@ -95,22 +105,107 @@ class MainActivity : Activity() {
 
         fun saveCurrent() {
             val helperPort = helperPortInput.text.toString().trim().toIntOrNull() ?: DEFAULT_HELPER_PORT
-            PairingStore.save(
-                this,
-                PairingStore.Saved(
-                    host = hostInput.text.toString().trim(),
-                    port = portInput.text.toString().trim().toIntOrNull() ?: DEFAULT_HOST_PORT,
-                    code = codeInput.text.toString().trim(),
-                    hostId = hostIdInput.text.toString().trim().lowercase().replace("-", ""),
-                    mac = macInput.text.toString().trim().lowercase(),
-                    helperPort = helperPort,
-                    tailscale = tailscaleInput.text.toString().trim(),
-                    lanFallback = lanFallbackCheck.isChecked,
-                    relay = relayInput.text.toString().trim(),
-                    room = roomInput.text.toString().trim(),
-                )
+            val saved = Saved(
+                name = nameInput.text.toString().trim(),
+                host = hostInput.text.toString().trim(),
+                port = portInput.text.toString().trim().toIntOrNull() ?: DEFAULT_HOST_PORT,
+                code = codeInput.text.toString().trim(),
+                hostId = hostIdInput.text.toString().trim().lowercase().replace("-", ""),
+                mac = macInput.text.toString().trim().lowercase(),
+                helperPort = helperPort,
+                tailscale = tailscaleInput.text.toString().trim(),
+                lanFallback = lanFallbackCheck.isChecked,
+                relay = relayInput.text.toString().trim(),
+                room = roomInput.text.toString().trim(),
             )
+            laptops = laptops.upsert(saved)
+            currentKey = laptopKey(saved)
+            PairingStore.saveList(this, laptops)
         }
+
+        fun showLaptops() {
+            laptops = PairingStore.loadList(this)
+            if (laptops.laptops.isEmpty()) {
+                statusText.text = "No saved laptops yet. Connect once to save one."
+                return
+            }
+            val list = laptops.laptops
+            val labels = list.map { s ->
+                val who = laptopName(s)
+                val where = if (s.host.isNotEmpty()) s.host else s.hostId
+                val mark = if (laptopKey(s) == laptops.active) " (last used)" else ""
+                "$who - $where$mark"
+            }.toTypedArray()
+            val dialog = AlertDialog.Builder(this@MainActivity)
+                .setTitle("Saved laptops")
+                .setItems(labels) { _, which ->
+                    val picked = list[which]
+                    fillFromSaved(picked)
+                    currentKey = laptopKey(picked)
+                    laptops = laptops.select(currentKey)
+                    PairingStore.saveList(this, laptops)
+                    statusText.text = "Picked ${laptopName(picked)}. Tap Connect or Find laptop."
+                }
+                .setPositiveButton("Rename current", null)
+                .setNeutralButton("Delete current", null)
+                .setNegativeButton("Close", null)
+            val shown = dialog.show()
+            // Set the listeners after show() so a rename or delete does not
+            // dismiss the list before it can be refreshed.
+            shown.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                val current = laptops.laptops.firstOrNull { laptopKey(it) == currentKey }
+                if (current == null) {
+                    statusText.text = "Pick a saved laptop first."
+                    return@setOnClickListener
+                }
+                val edit = EditText(this@MainActivity).apply {
+                    setText(current.name)
+                    hint = "Laptop name"
+                    setSingleLine(true)
+                }
+                AlertDialog.Builder(this@MainActivity)
+                    .setTitle("Rename laptop")
+                    .setView(edit)
+                    .setPositiveButton("Save") { _, _ ->
+                        val name = edit.text.toString().trim()
+                        laptops = laptops.rename(currentKey, name)
+                        PairingStore.saveList(this, laptops)
+                        if (laptopKey(current) == currentKey) nameInput.setText(name)
+                        statusText.text = "Renamed to ${laptopName(laptops.laptops.first { laptopKey(it) == currentKey })}"
+                    }
+                    .setNegativeButton("Cancel", null)
+                    .show()
+                shown.dismiss()
+            }
+            shown.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener {
+                val current = laptops.laptops.firstOrNull { laptopKey(it) == currentKey }
+                if (current == null) {
+                    statusText.text = "Pick a saved laptop first."
+                    return@setOnClickListener
+                }
+                AlertDialog.Builder(this@MainActivity)
+                    .setTitle("Delete ${laptopName(current)}?")
+                    .setMessage("The saved details for this laptop are removed from the phone.")
+                    .setPositiveButton("Delete") { _, _ ->
+                        laptops = laptops.remove(currentKey)
+                        PairingStore.saveList(this, laptops)
+                        val next = laptops.activeLaptop()
+                        currentKey = laptops.active
+                        if (next != null) {
+                            fillFromSaved(next)
+                            statusText.text = "Deleted ${laptopName(current)}. ${laptopName(next)} loaded."
+                        } else {
+                            nameInput.setText("")
+                            statusText.text = "Deleted ${laptopName(current)}."
+                        }
+                    }
+                    .setNegativeButton("Cancel", null)
+                    .show()
+                shown.dismiss()
+            }
+        }
+
+        laptopsButton.setOnClickListener { showLaptops() }
 
         fun openSession() {
             val port = portInput.text.toString().trim().toIntOrNull() ?: 0
@@ -148,6 +243,18 @@ class MainActivity : Activity() {
         }
 
         fun fillFromDiscovery(hit: BeaconHit) {
+            // If this beacon is a saved laptop, load its saved name and code.
+            laptops = PairingStore.loadList(this)
+            val saved = laptops.laptops.firstOrNull { it.hostId.equals(hit.info.hostId, ignoreCase = true) }
+            if (saved != null) {
+                fillFromSaved(saved)
+                currentKey = laptopKey(saved)
+                laptops = laptops.select(currentKey)
+                PairingStore.saveList(this, laptops)
+                statusText.text = "Found ${laptopName(saved)} at ${hit.ip}. Tap Connect."
+                return
+            }
+            nameInput.setText("")
             hostInput.setText(hit.ip)
             portInput.setText(hit.info.port.toString())
             if (hostIdInput.text.isBlank()) hostIdInput.setText(hit.info.hostId)
@@ -378,6 +485,9 @@ class MainActivity : Activity() {
         // laptop must not stay after a scan.
         findViewById<EditText>(R.id.macInput).setText(mac)
         findViewById<EditText>(R.id.helperPortInput).setText(helperPort.toString())
+        // A scanned code may be for a new laptop: clear the name field. A
+        // known laptop keeps its saved name (upsert).
+        findViewById<EditText>(R.id.nameInput).setText("")
         val statusText = findViewById<TextView>(R.id.statusText)
         statusText.text = "QR code scanned. Connecting..."
         findViewById<Button>(R.id.connectButton).performClick()
