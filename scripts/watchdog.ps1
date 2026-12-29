@@ -25,8 +25,9 @@ if (-not (Test-Path $vbs)) {
 
 $listen = @(Get-NetUDPEndpoint -LocalPort 47800,47822 -ErrorAction SilentlyContinue |
     Select-Object -ExpandProperty LocalPort -Unique)
+$helperOff = Test-Path (Join-Path $DataDir 'helper_disabled.flag')
 $hostUp = $listen -contains 47800
-$helperUp = $listen -contains 47822
+$helperUp = $helperOff -or ($listen -contains 47822)
 if ($hostUp -and $helperUp) {
     exit 0
 }
@@ -46,6 +47,6 @@ for ($i = 0; $i -lt 15; $i++) {
     Start-Sleep -Seconds 1
     $after = @(Get-NetUDPEndpoint -LocalPort 47800,47822 -ErrorAction SilentlyContinue |
         Select-Object -ExpandProperty LocalPort -Unique)
-    if (($after -contains 47800) -and ($after -contains 47822)) { break }
+    if (($after -contains 47800) -and ($helperOff -or ($after -contains 47822))) { break }
 }
 Write-Log ("after start listening: " + (($after | Sort-Object) -join ','))

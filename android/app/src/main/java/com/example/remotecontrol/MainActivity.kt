@@ -8,9 +8,13 @@ import android.content.Intent
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import android.net.ConnectivityManager
+import android.net.Network
 import android.net.NetworkCapabilities
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.view.View
 import android.view.WindowManager
 import android.widget.Button
 import android.widget.CheckBox
@@ -25,6 +29,15 @@ import java.net.SocketTimeoutException
 private data class BeaconHit(val ip: String, val info: BeaconInfo)
 
 class MainActivity : Activity() {
+    // #61: keeps the "Not on Wi-Fi" note right while this screen shows.
+    private val networkCallback = object : ConnectivityManager.NetworkCallback() {
+        override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) {
+            showWifiNote(caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI))
+        }
+
+        override fun onLost(network: Network) = showWifiNote(false)
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         // Keep the pairing token out of screenshots and the recents preview.
@@ -255,6 +268,12 @@ class MainActivity : Activity() {
                 return
             }
             nameInput.setText("")
+            // A new laptop starts with the old optional fields empty so values
+            // from the last laptop do not leak.
+            tailscaleInput.setText("")
+            relayInput.setText("")
+            roomInput.setText("")
+            lanFallbackCheck.isChecked = false
             hostInput.setText(hit.ip)
             portInput.setText(hit.info.port.toString())
             if (hostIdInput.text.isBlank()) hostIdInput.setText(hit.info.hostId)
@@ -488,9 +507,38 @@ class MainActivity : Activity() {
         // A scanned code may be for a new laptop: clear the name field. A
         // known laptop keeps its saved name (upsert).
         findViewById<EditText>(R.id.nameInput).setText("")
+        // Tailscale, relay, room and LAN fallback are not in the QR code. A
+        // known laptop (same host id) keeps its saved values. A new laptop
+        // starts with them empty so values from the last laptop do not leak.
+        val saved = PairingStore.loadList(this).laptops
+            .firstOrNull { it.hostId.equals(hostId, ignoreCase = true) }
+        findViewById<EditText>(R.id.tailscaleInput).setText(saved?.tailscale ?: "")
+        findViewById<EditText>(R.id.relayInput).setText(saved?.relay ?: "")
+        findViewById<EditText>(R.id.roomInput).setText(saved?.room ?: "")
+        findViewById<CheckBox>(R.id.lanFallbackCheck).isChecked = saved?.lanFallback ?: false
         val statusText = findViewById<TextView>(R.id.statusText)
         statusText.text = "QR code scanned. Connecting..."
         findViewById<Button>(R.id.connectButton).performClick()
+    }
+
+    override fun onStart() {
+        super.onStart()
+        // The callback says nothing while the phone has no network at all.
+        showWifiNote(isOnWifi())
+        try {
+            val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+            cm.registerDefaultNetworkCallback(networkCallback, Handler(Looper.getMainLooper()))
+        } catch (_: Exception) {
+        }
+    }
+
+    override fun onStop() {
+        try {
+            val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+            cm.unregisterNetworkCallback(networkCallback)
+        } catch (_: Exception) {
+        }
+        super.onStop()
     }
 
     override fun onDestroy() {
@@ -499,6 +547,10 @@ class MainActivity : Activity() {
 
     companion object {
         private const val REQUEST_QR_SCAN = 42
+    }
+
+    private fun showWifiNote(onWifi: Boolean) {
+        findViewById<View>(R.id.wifiNote).visibility = if (onWifi) View.GONE else View.VISIBLE
     }
 
     private fun isOnWifi(): Boolean {

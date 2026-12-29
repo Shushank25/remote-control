@@ -96,11 +96,7 @@ class HostLock:
 
 
 def _host_start_command() -> list:
-    """Same command as scripts/start_host.cmd, with mss capture.
-
-    dxcam (DXGI) can start and then crash on some Windows PCs, so the host
-    started by the helper uses the mss backend.
-    """
+    """Same command as scripts/start_host.cmd."""
     agent_dir = Path(__file__).resolve().parent.parent
     root = agent_dir.parent
     venv_py = root / ".venv" / "Scripts" / "python.exe"
@@ -108,7 +104,7 @@ def _host_start_command() -> list:
     return [
         exe, "-u", "-m", "remotecontrol", "host",
         "--bind", "0.0.0.0", "--port", "47800", "--fps", "60",
-        "--capture", "mss", "--injector", "win",
+        "--capture", "auto", "--injector", "win", "--monitor", "0",
     ]
 
 
@@ -184,7 +180,8 @@ class WakeHelper:
         if port is None:
             saved = int(info.get("helper_port") or 0)
             if saved == 0:
-                raise ValueError("helper_port is 0 in pairing.json (helper off)")
+                raise ValueError("helper_port is 0 in pairing.json (helper off). "
+                             "Set a helper_port in pairing.json, or start the host once to save one.")
             port = saved
         self.sock = self._open_socket(port)
         self.address = self.sock.getsockname()
@@ -273,7 +270,8 @@ class WakeHelper:
             new_sock = self._open_socket(port)
         except OSError as exc:
             if self.verbose:
-                print(f"[helper] cannot listen on helper_port {port}: {exc}", flush=True)
+                print(f"[helper] cannot listen on helper_port {port}: {exc}. "
+                      "Check no other helper is running, then restart the helper.", flush=True)
             return False
         old, self.sock = self.sock, new_sock
         self.address = new_sock.getsockname()

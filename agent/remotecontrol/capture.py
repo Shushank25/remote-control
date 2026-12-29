@@ -11,17 +11,32 @@ real Windows hardware.
 """
 from __future__ import annotations
 
+import os
+import subprocess
 import sys
 import time
 from abc import ABC, abstractmethod
 from typing import Optional
 
+from pathlib import Path
+
 import numpy as np
+
+
+class MonitorError(ValueError):
+    """The chosen monitor does not exist."""
+
+
+class CaptureLost(RuntimeError):
+    """The capture stopped (for example DXGI access lost). Rebuild it."""
 
 
 class CaptureSource(ABC):
     width: int
     height: int
+    # Place of the picture on the desktop, so the pointer lands on this monitor.
+    left: int = 0
+    top: int = 0
 
     @abstractmethod
     def grab(self) -> np.ndarray:
@@ -65,6 +80,56 @@ class SyntheticCapture(CaptureSource):
         return img
 
 
+_DXGI_OK = {}
+
+
+def dxgi_available(monitor: int) -> bool:
+    """Test DXGI in a child process, so a hard crash cannot kill the host.
+
+    dxcam can die with an access violation inside comtypes Release() when
+    DXGI cannot open the desktop (locked screen, no output, another app holds
+    the duplication). That crash cannot be caught in this process. The child
+    exits non-zero (127 on a crash), and the host uses mss instead.
+    """
+    if monitor in _DXGI_OK:
+        return _DXGI_OK[monitor]
+    code = (
+        "from remotecontrol.capture import DxgiCapture\n"
+        f"c = DxgiCapture({int(monitor)})\n"
+        "f = c.grab()\n"
+        "assert f is not None\n"
+        "c.close()\n"
+    )
+    agent_dir = str(Path(__file__).resolve().parent.parent)
+    env = dict(os.environ)
+    env["PYTHONPATH"] = agent_dir + os.pathsep + env.get("PYTHONPATH", "")
+    flags = getattr(subprocess, "CREATE_NO_WINDOW", 0) if sys.platform == "win32" else 0
+    try:
+        res = subprocess.run(
+            [sys.executable, "-c", code],
+            env=env,
+            timeout=15,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            creationflags=flags,
+        )
+        ok = res.returncode == 0
+    except Exception:
+        ok = False
+    _DXGI_OK[monitor] = ok
+    return ok
+
+
+def _cv2():
+    """OpenCV if it is installed (it comes with `dxcam[cv2]`)."""
+    try:
+        import cv2  # type: ignore
+    except Exception:
+        return None
+    return cv2
+
+
 class MssCapture(CaptureSource):
     """Desktop capture through mss. Tested path: Linux X11 (needs DISPLAY)."""
 
@@ -80,6 +145,11 @@ class MssCapture(CaptureSource):
             mss_gdi.CAPTUREBLT = 0
 
         self._sct = mss.mss()
+        # The first entry is the whole desktop, the monitors follow.
+        count = len(self._sct.monitors) - 1
+        if monitor >= count:
+            self._sct.close()
+            raise MonitorError(f"no monitor {monitor}: there are {count}, numbered from 0")
         mon = self._sct.monitors[monitor + 1 if monitor >= 0 else 0]
         self._region = region or {
             "left": mon["left"],
@@ -87,13 +157,22 @@ class MssCapture(CaptureSource):
             "width": mon["width"],
             "height": mon["height"],
         }
+        self.left = int(self._region["left"])
+        self.top = int(self._region["top"])
         self.width = int(self._region["width"])
         self.height = int(self._region["height"])
 
     def grab(self) -> np.ndarray:
         shot = self._sct.grab(self._region)
         arr = np.asarray(shot)  # BGRA
-        return arr[:, :, :3]
+        # arr[:, :, :3] is a strided view (4 bytes/pixel). Passing that view
+        # to the encoder costs ~40 ms of numpy conversion per 1080p frame,
+        # while OpenCV drops the alpha channel in ~2 ms into a contiguous
+        # frame. Fall back to a plain copy when OpenCV is missing.
+        cv2 = _cv2()
+        if cv2 is not None:
+            return cv2.cvtColor(arr, cv2.COLOR_BGRA2BGR)
+        return np.ascontiguousarray(arr[:, :, :3])
 
     def close(self) -> None:
         self._sct.close()
@@ -105,50 +184,134 @@ class DxgiCapture(CaptureSource):
     def __init__(self, monitor: int = 0, target_fps: int = 60):
         import dxcam  # type: ignore
 
+        self._monitor = monitor
         self.width = 0
         self.height = 0
-        self._cam = dxcam.create(output_idx=monitor, output_color="BGR")
-        if self._cam is None:
-            raise RuntimeError("dxcam could not create a DXGI output")
-        frame = self._cam.grab()
-        if frame is None:
-            # Headless or locked desktop: fall back to size query.
-            raise RuntimeError("DXGI capture returned no frame; is the screen locked?")
-        self.height, self.width = frame.shape[:2]
-        self._last = frame
-        self._target_fps = target_fps
+        self._cam = None
+        try:
+            self._cam = dxcam.create(output_idx=monitor, output_color="BGR")
+            if self._cam is None:
+                raise RuntimeError("dxcam could not create a DXGI output")
+            # dxcam has no public name for the place of its output.
+            place = self._cam._output.desc.DesktopCoordinates
+            self.left, self.top = place.left, place.top
+            frame = self._cam.grab()
+            if frame is None:
+                # Headless or locked desktop: fall back to size query.
+                raise RuntimeError("DXGI capture returned no frame; is the screen locked?")
+            self.height, self.width = frame.shape[:2]
+            self._last = frame
+            self._target_fps = target_fps
+        except IndexError:
+            self._release_cam()
+            raise MonitorError(f"no monitor {monitor} on the first graphics adapter") from None
+        except Exception:
+            self._release_cam()
+            raise
 
     def grab(self) -> np.ndarray:
-        frame = self._cam.grab()
+        if self._cam is None:
+            raise CaptureLost("DXGI camera is closed")
+        try:
+            frame = self._cam.grab()
+        except Exception as exc:
+            # Usually DXGI_ERROR_ACCESS_LOST (lock screen, driver reset,
+            # display mode change). Stop the camera; the host rebuilds it.
+            self._release_cam()
+            raise CaptureLost(f"DXGI grab failed: {exc!r}") from None
         if frame is not None:
             self._last = frame
         # DXGI only produces a new frame when the desktop changes. Re-send the
         # last frame so the stream keeps a steady clock.
         return self._last
 
+    def _release_cam(self) -> None:
+        """Stop dxcam without its release(), which crashes on some PCs.
+
+        dxcam.release() (and __del__, which calls it) hits a comtypes access
+        violation in Release() on this laptop, and the process dies with exit
+        127. stop() is safe. Mark the camera released so __del__ skips
+        release().
+        """
+        cam = self._cam
+        self._cam = None
+        if cam is None:
+            return
+        try:
+            cam.stop()
+        except Exception:
+            pass
+        try:
+            cam._is_released = True
+        except Exception:
+            pass
+
+    def close(self) -> None:
+        self._release_cam()
+
+
+def list_monitors(
+    backend: str = "auto",
+    width: int = 1280,
+    height: int = 720,
+) -> list:
+    """List the shareable monitors: [{"width", "height", "primary"}, ...].
+
+    The index in the list is the monitor number for create_capture(). The
+    first monitor is the main screen when the system tells us (mss has no
+    primary flag, so it uses 0). Falls back to one monitor of the given size.
+    """
+    backend = (backend or "auto").lower()
+    if backend != "synthetic":
+        try:
+            import mss  # type: ignore
+
+            sct = mss.mss()
+            try:
+                found = [
+                    {
+                        "width": int(m["width"]),
+                        "height": int(m["height"]),
+                        "primary": i == 0,
+                    }
+                    for i, m in enumerate(sct.monitors[1:])
+                ]
+            finally:
+                sct.close()
+            if found:
+                return found
+        except Exception:
+            pass
+    return [{"width": width, "height": height, "primary": True}]
+
 
 def create_capture(
     backend: str = "auto",
     width: int = 1280,
     height: int = 720,
+    monitor: int = 0,
 ) -> CaptureSource:
+    if monitor < 0:
+        raise MonitorError(f"no monitor {monitor}: they are numbered from 0")
     backend = (backend or "auto").lower()
     if backend == "synthetic":
         return SyntheticCapture(width, height)
     if backend == "auto":
-        if sys.platform == "win32":
+        if sys.platform == "win32" and dxgi_available(monitor):
             try:
-                return DxgiCapture()
+                return DxgiCapture(monitor)
             except Exception:
                 pass
         try:
-            return MssCapture()
+            return MssCapture(monitor)
+        except MonitorError:
+            raise
         except Exception:
             return SyntheticCapture(width, height)
     if backend == "mss":
-        return MssCapture()
+        return MssCapture(monitor)
     if backend == "dxgi" or backend == "dxgis":
-        return DxgiCapture()
+        return DxgiCapture(monitor)
     raise ValueError(f"unknown capture backend {backend!r}")
 
 

@@ -38,6 +38,12 @@ T_PONG = 0x14
 T_STATS = 0x15
 T_QUALITY = 0x16  # client -> host: <HI (fps, bitrate bits/s)
 T_HELLO_REJECT = 0x17  # host -> phone: plaintext header only, HELLO did not open
+T_ROTATE_CODE = 0x22  # phone -> host: request a new pairing code (empty payload)
+T_ROTATE_CODE_RESULT = 0x23  # host -> phone: <utf8 new code>
+T_POWER = 0x26  # phone -> host: <u8 action> lock/sign out/sleep/restart
+T_POWER_RESULT = 0x27  # host -> phone: <u8 action, u8 status>
+T_MONITORS = 0x24  # phone -> host: empty = ask list, <u8 index> = pick monitor
+T_MONITORS_RESULT = 0x25  # host -> phone: <u8 current, u8 count, count x (u16 w, u16 h, u8 flags)>
 T_IDLE = 0x1B  # phone -> host: <u8 idle> (1 = no input, 0 = input is back)
 T_PRIVATE = 0x1C  # phone <-> host: <u8 on> private mode state
 T_CLIPBOARD_SET = 0x1D  # phone -> host: UTF-8 clipboard text (max 8192 bytes)
@@ -73,6 +79,76 @@ def unpack_private(payload: bytes) -> bool:
     if len(payload) != struct.calcsize(PRIVATE_FMT):
         raise ProtocolError("bad private payload size")
     return struct.unpack(PRIVATE_FMT, payload)[0] != 0
+
+# Power actions (#50): T_POWER payload byte.
+POWER_LOCK = 1
+POWER_SIGNOUT = 2
+POWER_SLEEP = 3
+POWER_RESTART = 4
+# T_POWER_RESULT status byte.
+POWER_OK = 0
+POWER_NOT_SUPPORTED = 1
+POWER_FAILED = 2
+
+
+def pack_power(action: int) -> bytes:
+    """T_POWER payload: one action byte."""
+    if action not in (POWER_LOCK, POWER_SIGNOUT, POWER_SLEEP, POWER_RESTART):
+        raise ValueError(f"unknown power action {action}")
+    return struct.pack("<B", action)
+
+
+def unpack_power(payload: bytes) -> int:
+    if len(payload) != 1:
+        raise ProtocolError("bad power payload size")
+    action = payload[0]
+    if action not in (POWER_LOCK, POWER_SIGNOUT, POWER_SLEEP, POWER_RESTART):
+        raise ProtocolError(f"unknown power action {action}")
+    return action
+
+
+def pack_power_result(action: int, status: int) -> bytes:
+    """T_POWER_RESULT payload: <u8 action, u8 status>."""
+    if status not in (POWER_OK, POWER_NOT_SUPPORTED, POWER_FAILED):
+        raise ValueError(f"unknown power status {status}")
+    return struct.pack("<BB", action, status)
+
+
+def unpack_power_result(payload: bytes):
+    """Return (action, status) from T_POWER_RESULT."""
+    if len(payload) != 2:
+        raise ProtocolError("bad power result payload size")
+    return payload[0], payload[1]
+# Monitors (#64). The result starts with the current choice and the count.
+# Each monitor is <u16 width, u16 height, u8 flags>; flag bit 0 = main screen.
+# The index is the place in the list, from 0.
+MONITORS_HEAD_FMT = "<BB"
+MONITOR_FMT = "<HHB"
+MONITOR_FLAG_PRIMARY = 0x01
+
+
+def pack_monitors_result(current: int, monitors) -> bytes:
+    """T_MONITORS_RESULT payload. monitors: (width, height, primary) tuples."""
+    out = bytearray(struct.pack(MONITORS_HEAD_FMT, current, len(monitors)))
+    for width, height, primary in monitors:
+        out += struct.pack(MONITOR_FMT, width, height, MONITOR_FLAG_PRIMARY if primary else 0)
+    return bytes(out)
+
+
+def unpack_monitors_result(payload: bytes):
+    """Return (current, [(width, height, primary), ...]) from T_MONITORS_RESULT."""
+    if len(payload) < 2:
+        raise ProtocolError("bad monitors payload size")
+    current, count = struct.unpack_from(MONITORS_HEAD_FMT, payload, 0)
+    size = struct.calcsize(MONITOR_FMT)
+    if len(payload) != 2 + count * size:
+        raise ProtocolError("bad monitors payload size")
+    monitors = []
+    for i in range(count):
+        width, height, flags = struct.unpack_from(MONITOR_FMT, payload, 2 + i * size)
+        monitors.append((width, height, bool(flags & MONITOR_FLAG_PRIMARY)))
+    return current, monitors
+
 
 # Wake payloads
 WAKE_FMT = "<Q16s"

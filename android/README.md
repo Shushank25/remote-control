@@ -20,7 +20,8 @@ targetSdk 35.
    magic packets to `255.255.255.255:9` when the helper does not answer (works
    only from sleep or hibernate, on the same Wi-Fi). Saved fields include the
    MAC, helper port, Tailscale address and the fallback option, all encrypted
-   by `PairingStore`.
+   by `PairingStore`. A one-line note shows while the active network is not
+   Wi-Fi; it does not block Connect.
 2. `SessionActivity`: opens the UDP session, shows the decoded H.264 stream in
    a `SurfaceView`, shows an auto-hiding stats overlay, and sends direct
    touch, text and key input. It reconnects with backoff after a network

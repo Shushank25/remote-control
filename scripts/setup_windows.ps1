@@ -105,17 +105,26 @@ $Lnk.WorkingDirectory = $Root
 $Lnk.Save()
 Write-Host "Auto-start shortcut created in the Startup folder (host and helper)."
 
-# 5b. Optional: watchdog task and AC sleep (default off)
+# 5b. Watchdog task (default on) and AC sleep
 # The watchdog restarts the host and helper if they stop. It runs every 5 minutes
 # and needs no admin rights. Stopping AC sleep needs an Administrator shell.
 $Watchdog = Join-Path $Root "scripts\watchdog.ps1"
-if (Test-Path $Watchdog) {
-    $answer = Read-Host "Add the watchdog task and stop AC sleep? Restarts the host if it stops. [y/N]"
-    if ($answer -match "^(y|yes)$") {
+$WatchdogLauncher = Join-Path $Root "scripts\watchdog_hidden.vbs"
+if ((Test-Path $Watchdog) -and (Test-Path $WatchdogLauncher)) {
+    $answer = Read-Host "Add the watchdog task and stop AC sleep? Restarts the host if it stops. [Y/n]"
+    if ($answer -notmatch "^(n|no)$") {
         try {
-            schtasks /Create /TN "RemoteControl watchdog" /TR "powershell.exe -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$Watchdog`"" /SC MINUTE /MO 5 /RL LIMITED /F | Out-Null
+            # Start the task through wscript.exe (a window program), so no PowerShell
+            # console window shows. watchdog_hidden.vbs runs watchdog.ps1 hidden.
+            schtasks /Create /TN "RemoteControl watchdog" /TR "wscript.exe `"$WatchdogLauncher`"" /SC MINUTE /MO 5 /RL LIMITED /F | Out-Null
             if ($LASTEXITCODE -eq 0) {
-                Write-Host "Watchdog task added: runs every 5 minutes, log at $DataDir\watchdog.log."
+                try {
+                    $settings = New-ScheduledTaskSettingsSet -Hidden -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -StartWhenAvailable -ExecutionTimeLimit (New-TimeSpan -Minutes 5) -MultipleInstances IgnoreNew
+                    Set-ScheduledTask -TaskName "RemoteControl watchdog" -Settings $settings | Out-Null
+                } catch {
+                    Write-Host "Watchdog task added, but some task settings could not be set."
+                }
+                Write-Host "Watchdog task added: runs every 5 minutes with no window, log at $DataDir\watchdog.log."
             } else {
                 Write-Host "Could not add the watchdog task. See docs\TROUBLESHOOTING.md to add it by hand."
             }

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import os
+import time
 
 from remotecontrol.client import PhoneClient
 from remotecontrol.host import Host, HostConfig
@@ -104,6 +105,38 @@ def test_silent_client_is_dropped_after_idle_timeout(tmp_path):
         c.sock.close()
         assert wait_until(lambda: h.client_addr is None, 2.0)
         assert not h._stop.is_set()
+    finally:
+        h.stop()
+
+
+def test_rotate_code_from_phone_keeps_session(tmp_path):
+    p = tmp_path / "pairing.json"
+    save_pairing("0011223344556677", "a" * 26, p)
+    h = _host(p)
+    try:
+        h.start()
+        c = PhoneClient("127.0.0.1", h.address[1], h.code, h.host_id.hex())
+        assert c.connect(3.0)
+        old_code = h.code
+        c.request_rotate_code()
+        deadline = time.monotonic() + 10.0
+        while time.monotonic() < deadline and c.rotated_code is None:
+            c.poll(0.05)
+        assert c.rotated_code is not None and c.rotated_code != old_code
+        # The requesting session stays open.
+        assert h.client_addr is not None
+        assert h.code == c.rotated_code
+        # The new code is saved to the pairing file.
+        assert read_pairing(p)["code"] == c.rotated_code
+        # Old code is rejected for new connections.
+        c_old = PhoneClient("127.0.0.1", h.address[1], old_code, h.host_id.hex())
+        assert not c_old.connect(0.3)
+        # New code connects (and the old session is still alive).
+        c_new = PhoneClient("127.0.0.1", h.address[1], c.rotated_code, h.host_id.hex())
+        assert c_new.connect(3.0)
+        c_new.close()
+        c.close()
+        assert wait_until(lambda: h.client_addr is None, 2.0)
     finally:
         h.stop()
 

@@ -32,11 +32,11 @@ NOW_NS = 1_797_000_000_000_000_000
 ADDR = ("127.0.0.1", 50000)
 
 
-def test_host_start_command_uses_mss_capture():
+def test_host_start_command_uses_auto_capture():
     from remotecontrol.wake import _host_start_command
 
     cmd = _host_start_command()
-    assert cmd[cmd.index("--capture") + 1] == "mss"
+    assert cmd[cmd.index("--capture") + 1] == "auto"
 
 
 class FakeClock:

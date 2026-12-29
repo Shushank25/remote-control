@@ -1,6 +1,7 @@
 """Laptop agent: capture -> encode -> UDP video, receive input and inject it."""
 from __future__ import annotations
 
+import hmac
 import queue
 import secrets
 import sys
@@ -13,18 +14,21 @@ import warnings
 from dataclasses import dataclass, field
 from typing import Optional
 
-from .capture import CaptureSource, capture_fps_timer, create_capture
+from .capture import CaptureSource, capture_fps_timer, create_capture, list_monitors
 from .clipboard import ClipboardError, create_clipboard
 from .crypto import (
     DIR_C2H,
     DIR_H2C,
     ReplayError,
     derive_master_key,
+    derive_relay_key,
     generate_pairing_code,
     new_host_id,
+    relay_room_auth,
 )
 from .beacon import BEACON_PORT, format_beacon, lan_mac
-from .pairing import load_or_create_pairing
+from .pairing import load_or_create_pairing, read_pairing, rotate_code
+from .power import run_power
 from .private_mode import PrivateMode
 from .encoder import H264Encoder
 from .injector import Injector, create_injector
@@ -60,6 +64,12 @@ from .protocol import (
     T_PONG,
     T_PRIVATE,
     T_QUALITY,
+    T_POWER,
+    T_POWER_RESULT,
+    T_MONITORS,
+    T_MONITORS_RESULT,
+    T_ROTATE_CODE,
+    T_ROTATE_CODE_RESULT,
     WAKE_HELPER_PORT,
     Packet,
     ProtocolError,
@@ -67,10 +77,13 @@ from .protocol import (
     fragment_frame,
     pack_clipboard_data,
     pack_header,
+    pack_power_result,
+    pack_monitors_result,
     pack_private,
     truncate_utf8,
     unpack_header,
     unpack_idle,
+    unpack_power,
     unpack_private,
 )
 from .relay import encode_control, parse_control
@@ -89,6 +102,8 @@ class HostConfig:
     bitrate: int = 4_000_000
     mtu: int = DEFAULT_MTU
     capture: str = "auto"
+    # Shared monitor, 0 = main. The synthetic capture has none.
+    monitor: int = 0
     injector: str = "auto"
     # "libx264" (software), "auto" (probe hardware first), or an encoder name.
     encoder: str = "libx264"
@@ -205,7 +220,7 @@ class Host:
         self.address = self.sock.getsockname()
 
         self.capture: CaptureSource = create_capture(
-            self.cfg.capture, self.cfg.width, self.cfg.height
+            self.cfg.capture, self.cfg.width, self.cfg.height, self.cfg.monitor
         )
         self.width = self.capture.width
         self.height = self.capture.height
@@ -216,9 +231,12 @@ class Host:
         self._bitrate = self.cfg.bitrate
         self._quality_fps = self.cfg.fps
         self._pending_quality: Optional[tuple] = None
+        # Shared monitor (#64): picked from the phone or by --monitor.
+        self._monitor = self.cfg.monitor
+        self._pending_monitor: Optional[int] = None
         self._last_frame_at = 0.0
         self.injector: Injector = create_injector(
-            self.cfg.injector, self.width, self.height
+            self.cfg.injector, self.width, self.height, self.capture.left, self.capture.top
         )
         self.clipboard = create_clipboard(self.cfg.clipboard)
 
@@ -230,12 +248,21 @@ class Host:
         self.h2c: Optional[SecureChannel] = None
         self._keyframe_lock = threading.Lock()
         self._keyframe_wanted = True
+        # Guards self.injector: the input thread must not use an injector
+        # after a monitor switch closes it (#64).
+        self._injector_lock = threading.Lock()
+        # Guards capture, prepare and the encoder against a monitor switch.
+        self._pipeline_lock = threading.Lock()
         self._cursor = (0, 0)
         # Tray "pause control": frames and input injection hold until resumed.
         self._paused = False
 
         self._input_q: "queue.Queue" = queue.Queue(maxsize=2048)
         self._clip_q: "queue.Queue" = queue.Queue(maxsize=64)
+        # Power actions (#50) run off the network thread; they can take time.
+        self._power_q: "queue.Queue" = queue.Queue(maxsize=8)
+        # Newest grabbed frame from the capture thread: (frame, cap_t0, cap_t1).
+        self._capture_q: "queue.Queue" = queue.Queue(maxsize=1)
         self._deduper = InputDeduper()
         self._stop = threading.Event()
         self._threads = []
@@ -275,8 +302,10 @@ class Host:
         self._threads = [
             threading.Thread(target=self._net_loop, name="rc-net", daemon=True),
             threading.Thread(target=self._video_loop, name="rc-video", daemon=True),
+            threading.Thread(target=self._capture_loop, name="rc-capture", daemon=True),
             threading.Thread(target=self._input_loop, name="rc-input", daemon=True),
             threading.Thread(target=self._clipboard_loop, name="rc-clip", daemon=True),
+            threading.Thread(target=self._power_loop, name="rc-power", daemon=True),
         ]
         if self.relay_addr is not None:
             self._threads.append(
@@ -329,9 +358,14 @@ class Host:
         mapping for the direct path. Nothing is sent once a session is up.
         """
         assert self.relay_addr is not None and self.relay_room is not None
-        reg = encode_control({"t": "reg", "room": self.relay_room})
         punch = encode_control({"t": "punch"})
         while not self._stop.is_set():
+            auth = self._relay_auth()
+            if auth is None:
+                return
+            reg = encode_control(
+                {"t": "reg", "room": self.relay_room, "auth": auth}
+            )
             self._send_to(self.relay_addr, reg)
             with self._state_lock:
                 has_client = self.client_addr is not None
@@ -354,7 +388,8 @@ class Host:
         except OSError:
             pass
         self.encoder.close()
-        self.capture.close()
+        if self.capture is not None:
+            self.capture.close()
         self.injector.close()
 
     def pairing_info(self) -> dict:
@@ -367,6 +402,11 @@ class Host:
             "mac": (self.cfg.mac or lan_mac()).lower(),
             "helper_port": self.helper_port,
         }
+
+    @property
+    def stopped(self) -> bool:
+        """True after stop() or after a client close with stop_on_close."""
+        return self._stop.is_set()
 
     @property
     def paused(self) -> bool:
@@ -414,16 +454,36 @@ class Host:
             print(f"[host] private mode {'on' if active else 'off'}", flush=True)
         self._send_control(T_PRIVATE, pack_private(active))
 
-    def apply_code(self, code: str) -> bool:
-        """Switch to a new pairing code and drop the current session."""
+    def apply_code(self, code: str, close_session: bool = True) -> bool:
+        """Switch to a new pairing code.
+
+        By default the current session is dropped (used when the file is
+        rotated out of band). Pass ``close_session=False`` to keep the
+        requesting session open, as the phone's rotate request does.
+        """
         if code == self.code:
             return False
         self.master = derive_master_key(code, self.host_id)
         self.code = code
-        self._close_session()
+        if close_session:
+            self._close_session()
         if self.cfg.verbose:
-            print("[host] pairing code changed; old sessions closed", flush=True)
+            print("[host] pairing code changed" + ("; old sessions closed" if close_session else ""), flush=True)
         return True
+
+    def rotate_pairing_code(self) -> str:
+        """Rotate the pairing code and keep the current session open.
+
+        Returns the new code. Saves it to the pairing file when one is used,
+        so new connections (and the wake helper) pick it up.
+        """
+        new_code = generate_pairing_code()
+        if self.cfg.pairing_path:
+            info = read_pairing(self.cfg.pairing_path)
+            if info is not None and info.get("host_id") == self.host_id.hex():
+                new_code = rotate_code(self.cfg.pairing_path)["code"]
+        self.apply_code(new_code, close_session=False)
+        return self.code
 
     def apply_helper_port(self, port: int) -> bool:
         """Follow a changed saved helper_port in the beacon. True if changed.
@@ -514,7 +574,8 @@ class Host:
             self._hello_blocked_until[ip] = now + 60.0
             q.clear()
             if self.cfg.verbose:
-                print(f"[host] too many failed pairing attempts from {ip}; blocked for 60 s")
+                print(f"[host] too many failed pairing attempts from {ip}; blocked for 60 s. "
+                      "Wait a minute, then check the pairing code on the phone.")
 
     def _net_loop(self) -> None:
         while not self._stop.is_set():
@@ -540,6 +601,12 @@ class Host:
             return False
         return addr == self.relay_addr or addr == self._relay_source
 
+    def _relay_auth(self) -> Optional[str]:
+        """Room proof for the current pairing key, or None without a room."""
+        if self.relay_addr is None or not self.relay_room:
+            return None
+        return relay_room_auth(derive_relay_key(self.master), self.relay_room)
+
     def _on_relay_message(self, msg: dict, addr: tuple) -> None:
         t = msg.get("t")
         if t == "punch":
@@ -547,6 +614,11 @@ class Host:
         if self.relay_addr is not None and addr == self.relay_addr:
             self._relay_source = addr
         if t == "peer" and "client" in msg:
+            expected = self._relay_auth()
+            if expected is None or not hmac.compare_digest(
+                str(msg.get("auth", "")), expected
+            ):
+                return
             try:
                 ip, port = str(msg["client"][0]), int(msg["client"][1])
             except (TypeError, ValueError, IndexError, KeyError):
@@ -641,6 +713,26 @@ class Host:
                 self._enqueue_clipboard("set", text)
         elif t == T_CLIPBOARD_GET:
             self._enqueue_clipboard("get", "")
+        elif t == T_ROTATE_CODE:
+            new_code = self.rotate_pairing_code()
+            self._send_control(T_ROTATE_CODE_RESULT, new_code.encode("utf-8"))
+        elif t == T_POWER:
+            try:
+                action = unpack_power(payload)
+            except ProtocolError:
+                action = None
+            if action is not None:
+                try:
+                    self._power_q.put_nowait(action)
+                except queue.Full:
+                    self._send_control(T_POWER_RESULT, pack_power_result(action, 2))
+        elif t == T_MONITORS:
+            if len(payload) == 0:
+                self._send_monitors_result()
+            elif len(payload) == 1:
+                # Picked by the phone: the video thread switches the capture
+                # and answers with the new list.
+                self._pending_monitor = payload[0]
         # Unknown types are ignored.
 
     # -- input injection ---------------------------------------------------
@@ -654,7 +746,8 @@ class Host:
                 # Paused from the tray: drop input until resume.
                 continue
             try:
-                self.injector.apply(event)
+                with self._injector_lock:
+                    self.injector.apply(event)
                 self.inputs_applied += 1
                 self._count_input(event)
             except Exception as exc:
@@ -706,7 +799,8 @@ class Host:
                     self.clipboard_sets += 1
                 except ClipboardError as exc:
                     if self.cfg.verbose:
-                        print(f"[host] clipboard set failed: {exc}", flush=True)
+                        print(f"[host] clipboard set failed: {exc}. "
+                              "Check the clipboard works on the laptop, then try again.", flush=True)
             else:
                 try:
                     data = truncate_utf8(self.clipboard.read())
@@ -715,8 +809,24 @@ class Host:
                 except ClipboardError as exc:
                     payload = pack_clipboard_data(CLIPBOARD_STATUS_ERROR, "")
                     if self.cfg.verbose:
-                        print(f"[host] clipboard get failed: {exc}", flush=True)
+                        print(f"[host] clipboard get failed: {exc}. "
+                              "Check the clipboard works on the laptop, then try again.", flush=True)
                 self._send_control(T_CLIPBOARD_DATA, payload)
+
+    # -- power actions (#50) ------------------------------------------------
+    def _power_loop(self) -> None:
+        while not self._stop.is_set():
+            try:
+                action = self._power_q.get(timeout=0.05)
+            except queue.Empty:
+                continue
+            status = run_power(action)
+            if self.cfg.verbose:
+                print(f"[host] power action {action}: status {status}", flush=True)
+            try:
+                self._send_control(T_POWER_RESULT, pack_power_result(action, status))
+            except OSError:
+                pass
 
     # -- video pipeline ----------------------------------------------------
     def _take_frame(self, frame_id: int, capture_ns: int, encode_ns: int, data: bytes, key: bool) -> None:
@@ -744,6 +854,91 @@ class Host:
             if key:
                 self.keyframes_sent += 1
 
+    def _capture_loop(self) -> None:
+        """Grab frames in their own thread, so capture and encode overlap."""
+        timer = capture_fps_timer(self.cfg.fps)
+        while not self._stop.is_set():
+            next(timer)
+            with self._state_lock:
+                has_client = self.client_addr is not None
+            if not has_client or self._idle or self._paused:
+                time.sleep(0.005)
+                continue
+            cap_t0 = time.monotonic_ns()
+            with self._pipeline_lock:
+                try:
+                    frame = self.capture.grab()
+                    # Convert here, not in the video loop, so the video loop
+                    # only encodes and sends. The conversion is part of
+                    # capture time.
+                    frame = self.encoder.prepare(frame)
+                except Exception as exc:
+                    if self._stop.is_set():
+                        break
+                    # A capture error (for example DXGI access lost) must not
+                    # end the host. Rebuild the capture and keep serving.
+                    self._restart_capture(exc)
+                    continue
+                cap_t1 = time.monotonic_ns()
+                # Keep only the newest frame: if the encoder is behind, drop
+                # the older frame instead of queueing latency.
+                try:
+                    self._capture_q.get_nowait()
+                except queue.Empty:
+                    pass
+                try:
+                    self._capture_q.put_nowait((frame, cap_t0, cap_t1))
+                except queue.Full:
+                    pass
+
+    def _restart_capture(self, exc: Exception) -> None:
+        """Build a new capture source after an error, keeping the stream size."""
+        if self.cfg.verbose:
+            print(f"[host] capture error: {exc!r}; restarting capture", flush=True)
+        old, self.capture = self.capture, None
+        if old is not None:
+            try:
+                old.close()
+            except Exception:
+                pass
+        candidates = [
+            (self.cfg.capture, self.cfg.monitor),
+            ("auto", 0),
+            ("mss", self.cfg.monitor),
+            ("mss", 0),
+            ("synthetic", 0),
+        ]
+        while not self._stop.is_set():
+            for backend, monitor in candidates:
+                if monitor < 0:
+                    continue
+                try:
+                    cap = create_capture(backend, self.width, self.height, monitor)
+                except Exception:
+                    continue
+                if cap.width != self.width or cap.height != self.height:
+                    try:
+                        cap.close()
+                    except Exception:
+                        pass
+                    continue
+                self.capture = cap
+                if self.cfg.verbose:
+                    print(
+                        f"[host] capture restarted with {backend} monitor {monitor}",
+                        flush=True,
+                    )
+                return
+            time.sleep(0.5)
+
+    def _drain_capture_q(self) -> None:
+        """Drop a stale grabbed frame (no client, idle or paused)."""
+        while True:
+            try:
+                self._capture_q.get_nowait()
+            except queue.Empty:
+                return
+
     def _video_loop(self) -> None:
         timer = capture_fps_timer(self.cfg.fps)
         window_start = time.monotonic()
@@ -763,27 +958,35 @@ class Host:
                 self._close_session()
                 has_client = False
             if not has_client:
+                self._drain_capture_q()
                 time.sleep(0.005)
                 continue
             if self._idle or self._paused:
                 # Idle streaming (no input from the phone) or pause control
                 # from the tray: do not capture or encode. Input or resume
                 # sends a keyframe.
+                self._drain_capture_q()
                 time.sleep(0.005)
                 continue
 
             if self._pending_quality is not None:
                 self._apply_quality(*self._pending_quality)
                 self._pending_quality = None
+            pending_monitor = self._pending_monitor
+            if pending_monitor is not None:
+                # Clear first so a pick made during the switch is not lost.
+                self._pending_monitor = None
+                self._apply_monitor(pending_monitor)
             if self._quality_fps < self.cfg.fps:
                 now = time.monotonic()
                 if now - self._last_frame_at < 1.0 / self._quality_fps - 0.003:
                     continue
                 self._last_frame_at = now
 
-            cap_t0 = time.monotonic_ns()
-            frame = self.capture.grab()
-            cap_t1 = time.monotonic_ns()
+            try:
+                frame, cap_t0, cap_t1 = self._capture_q.get(timeout=0.5)
+            except queue.Empty:
+                continue
 
             with self._keyframe_lock:
                 want_key = self._keyframe_wanted
@@ -826,11 +1029,73 @@ class Host:
                 old.close()
             except Exception as exc:
                 if self.cfg.verbose:
-                    print(f"[host] quality change failed: {exc!r}", flush=True)
+                    print(f"[host] quality change failed: {exc!r}. "
+                          "The old quality stays; try the change again.", flush=True)
         with self._keyframe_lock:
             self._keyframe_wanted = True
         if self.cfg.verbose:
             print(f"[host] quality set: {fps} fps, {bitrate // 1000} kbps", flush=True)
+
+    def _send_monitors_result(self) -> None:
+        mons = list_monitors(self.cfg.capture, self.cfg.width, self.cfg.height)
+        current = self._monitor if 0 <= self._monitor < len(mons) else 0
+        payload = pack_monitors_result(
+            current,
+            [(m["width"], m["height"], m["primary"]) for m in mons],
+        )
+        self._send_control(T_MONITORS_RESULT, payload)
+
+    def _apply_monitor(self, index: int) -> None:
+        """Share another monitor: new capture, encoder, injector and a keyframe."""
+        try:
+            new_cap = create_capture(
+                self.cfg.capture, self.cfg.width, self.cfg.height, index
+            )
+        except Exception as exc:
+            if self.cfg.verbose:
+                print(f"[host] monitor change failed: {exc!r}. "
+                          "The current monitor stays shared; pick it again to retry.", flush=True)
+            self._send_monitors_result()
+            return
+        old_cap, old_enc, old_inj = self.capture, self.encoder, self.injector
+        try:
+            new_enc = H264Encoder(
+                new_cap.width, new_cap.height, self.cfg.fps, self._bitrate,
+                encoder=old_enc.name,
+            )
+            new_inj = create_injector(
+                self.cfg.injector, new_cap.width, new_cap.height,
+                new_cap.left, new_cap.top,
+            )
+        except Exception as exc:
+            new_cap.close()
+            if self.cfg.verbose:
+                print(f"[host] monitor change failed: {exc!r}. "
+                          "The current monitor stays shared; pick it again to retry.", flush=True)
+            self._send_monitors_result()
+            return
+        # The capture thread must not convert with the old encoder or leave a
+        # frame of the old size in the queue.
+        with self._pipeline_lock:
+            self.capture, self.encoder = new_cap, new_enc
+            self.width, self.height = new_cap.width, new_cap.height
+            self._monitor = index
+            self._drain_capture_q()
+        # Swap and close the old injector under the lock, so the input
+        # thread cannot call apply() on it after close().
+        with self._injector_lock:
+            self.injector = new_inj
+            old_inj.close()
+        old_enc.close()
+        old_cap.close()
+        with self._keyframe_lock:
+            self._keyframe_wanted = True
+        if self.cfg.verbose:
+            print(
+                f"[host] monitor set: {index} ({self.width}x{self.height})",
+                flush=True,
+            )
+        self._send_monitors_result()
 
     def stats_snapshot(self) -> dict:
         with self.stats_lock:

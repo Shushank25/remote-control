@@ -91,6 +91,39 @@
             android:textSize="12sp" />
 
         <Button
+            android:id="@+id/rotateCodeButton"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:minWidth="0dp"
+            android:minHeight="40dp"
+            android:paddingLeft="8dp"
+            android:paddingRight="8dp"
+            android:text="Rotate code"
+            android:textSize="12sp" />
+
+        <Button
+            android:id="@+id/powerButton"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:minWidth="0dp"
+            android:minHeight="40dp"
+            android:paddingLeft="8dp"
+            android:paddingRight="8dp"
+            android:text="Power"
+            android:textSize="12sp" />
+
+        <Button
+            android:id="@+id/shareScreenButton"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:minWidth="0dp"
+            android:minHeight="40dp"
+            android:paddingLeft="8dp"
+            android:paddingRight="8dp"
+            android:text="Screens"
+            android:textSize="12sp" />
+
+        <Button
             android:id="@+id/escButton"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"

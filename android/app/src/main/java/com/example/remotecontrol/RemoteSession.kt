@@ -40,6 +40,14 @@ class RemoteSession(
         /** Reply to requestClipboard(): status 0 = ok, 1 = laptop clipboard unavailable. */
         fun onClipboard(status: Int, text: String)
 
+        /** Reply to requestRotateCode(): the new pairing code. */
+        fun onRotateCodeResult(newCode: String)
+
+        /** Reply to requestPower(): status 0 = ok, 1 = not supported, 2 = failed. */
+        fun onPowerResult(action: Int, status: Int)
+        /** Reply to requestMonitors() or selectMonitor(): current index and list. */
+        fun onMonitors(current: Int, monitors: List<MonitorInfo>)
+
         /** retryable=false means the pair was rejected (bad code/host id): do
          *  not retry, because every failed HELLO counts toward the host's
          *  lockout after 10 failures in 60 s. */
@@ -151,6 +159,16 @@ class RemoteSession(
     @Volatile
     private var pendingClipboardGet = false
 
+    @Volatile
+    private var pendingRotateCode = false
+    @Volatile
+    private var pendingPower: Int? = null
+    // Monitors (#64): set by the UI thread, sent by the input thread.
+    @Volatile
+    private var pendingMonitorsList = false
+    @Volatile
+    private var pendingMonitorSelect: Int? = null
+
     private class PendingInput(
         val payload: ByteArray,
         val firstSentNs: Long,
@@ -217,6 +235,30 @@ class RemoteSession(
         pendingClipboardGet = true
     }
 
+    /** Ask the host to rotate the pairing code. The reply comes to onRotateCodeResult().
+     *  Called from the UI thread: queued for the input thread. */
+    fun requestRotateCode() {
+        pendingRotateCode = true
+    }
+
+    /** Ask the laptop to lock, sign out, sleep or restart. The reply comes to
+     *  onPowerResult(). Called from the UI thread: queued for the input thread. */
+    fun requestPower(action: Int) {
+        pendingPower = action
+    }
+
+    /** Ask the host for its monitor list. The reply comes to onMonitors().
+     *  Called from the UI thread: queued for the input thread. */
+    fun requestMonitors() {
+        pendingMonitorsList = true
+    }
+
+    /** Ask the host to share monitor `index`. The reply comes to onMonitors()
+     *  and the next keyframe has the new size. Called from the UI thread. */
+    fun selectMonitor(index: Int) {
+        pendingMonitorSelect = index
+    }
+
     /** Ask the host for a new video fps and bitrate (bits/s).
      *  Called from the UI thread: the packet is queued and sent by the
      *  background input thread (Android blocks socket sends on the main
@@ -273,7 +315,9 @@ class RemoteSession(
     private fun relayJoin() {
         val sock = relaySocket ?: return
         val join = org.json.JSONObject()
-            .put("t", "join").put("room", room).toString().toByteArray(Charsets.UTF_8)
+            .put("t", "join").put("room", room)
+            .put("auth", Crypto.relayRoomAuth(master, room))
+            .toString().toByteArray(Charsets.UTF_8)
         try {
             socket.send(DatagramPacket(join, join.size, sock))
         } catch (_: Exception) {
@@ -380,7 +424,7 @@ class RemoteSession(
                 }
                 Handshake.TIMEOUT -> {
                     // No answer: host down, wrong address or no network. Retry.
-                    listener.onError("No answer from the host at $hostAddress:${directSocket.port}. Retrying...", true)
+                    listener.onError("No answer from the host at $hostAddress:${directSocket.port}. Check the laptop is on and on the same Wi-Fi. Retrying...", true)
                     return
                 }
             }
@@ -403,7 +447,7 @@ class RemoteSession(
                     // restart, NAT reset). End this session so the Activity
                     // can reconnect.
                     if (lastVideoNs > 0 && System.nanoTime() - lastVideoNs > 3_000_000_000L) {
-                        throw java.io.IOException("no video for 3 s")
+                        throw java.io.IOException("No video from the laptop for 3 seconds. Check the Wi-Fi connection.")
                     }
                     continue
                 }
@@ -474,6 +518,36 @@ class RemoteSession(
                 try {
                     val (status, text) = unpackClipboardData(payload)
                     listener.onClipboard(status, text)
+                } catch (_: Exception) {
+                }
+            }
+            T_ROTATE_CODE_RESULT -> {
+                try {
+                    listener.onRotateCodeResult(payload.toString(Charsets.UTF_8))
+                } catch (_: Exception) {
+                }
+            }
+            T_POWER_RESULT -> {
+                try {
+                    val (action, status) = unpackPowerResult(payload)
+                    listener.onPowerResult(action, status)
+                } catch (_: Exception) {
+                }
+            }
+            T_MONITORS_RESULT -> {
+                try {
+                    val (current, monitors) = unpackMonitorsResult(payload)
+                    val changed = monitors.getOrNull(current)?.let {
+                        it.width != screenWidth || it.height != screenHeight
+                    } ?: false
+                    if (changed) {
+                        // The host now shares another monitor: restart the
+                        // decoder at its size; the host sends a keyframe.
+                        screenWidth = monitors[current].width
+                        screenHeight = monitors[current].height
+                        recoverDecoder()
+                    }
+                    listener.onMonitors(current, monitors)
                 } catch (_: Exception) {
                 }
             }
@@ -640,6 +714,36 @@ class RemoteSession(
                 pendingClipboardGet = false
                 try {
                     sendRaw(c2h.seal(T_CLIPBOARD_GET, ByteArray(0)))
+                } catch (_: Exception) {
+                }
+            }
+            if (pendingRotateCode) {
+                pendingRotateCode = false
+                try {
+                    sendRaw(c2h.seal(T_ROTATE_CODE, ByteArray(0)))
+                } catch (_: Exception) {
+                }
+            }
+            val power = pendingPower
+            if (power != null) {
+                pendingPower = null
+                try {
+                    sendRaw(c2h.seal(T_POWER, packPower(power)))
+                } catch (_: Exception) {
+                }
+            }
+            if (pendingMonitorsList) {
+                pendingMonitorsList = false
+                try {
+                    sendRaw(c2h.seal(T_MONITORS, ByteArray(0)))
+                } catch (_: Exception) {
+                }
+            }
+            val monitorPick = pendingMonitorSelect
+            if (monitorPick != null) {
+                pendingMonitorSelect = null
+                try {
+                    sendRaw(c2h.seal(T_MONITORS, packMonitorSelect(monitorPick)))
                 } catch (_: Exception) {
                 }
             }

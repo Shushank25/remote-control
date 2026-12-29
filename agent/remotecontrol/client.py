@@ -5,6 +5,7 @@ module is the reference client: it measures latency and sends input.
 """
 from __future__ import annotations
 
+import hmac
 import secrets
 import socket
 import sys
@@ -13,7 +14,14 @@ import time
 from dataclasses import dataclass, field
 from typing import Callable, Dict,List, Optional
 
-from .crypto import DIR_C2H, DIR_H2C, ReplayError, derive_master_key
+from .crypto import (
+    DIR_C2H,
+    DIR_H2C,
+    ReplayError,
+    derive_master_key,
+    derive_relay_key,
+    relay_room_auth,
+)
 from .encoder import H264Decoder
 from .inputs import InputEvent, encode_input
 from .adaptive import QUALITY_STEPS, AdaptiveBitrate
@@ -33,6 +41,12 @@ from .protocol import (
     T_PING,
     T_PONG,
     T_QUALITY,
+    T_POWER,
+    T_POWER_RESULT,
+    T_MONITORS,
+    T_MONITORS_RESULT,
+    T_ROTATE_CODE,
+    T_ROTATE_CODE_RESULT,
     T_STATS,
     T_VIDEO,
     FrameReassembler,
@@ -40,7 +54,10 @@ from .protocol import (
     SecureChannel,
     encode_clipboard_text,
     pack_idle,
+    pack_power,
     unpack_clipboard_data,
+    unpack_power_result,
+    unpack_monitors_result,
     unpack_header,
 )
 from .relay import encode_control, parse_control
@@ -151,6 +168,11 @@ class PhoneClient:
         self.clipboard_replies: List[tuple] = []
         self.last_pong_rtt_ms = 0.0
         self.latest_frame = None
+        self.rotated_code = None
+        # Power action replies (#50): [(action, status), ...].
+        self.power_results: List[tuple] = []
+        # Monitor list (#64): (current, [(width, height, primary), ...]).
+        self.monitors = None
         self._run_start = 0.0
         self._run_frames = 0
 
@@ -174,7 +196,8 @@ class PhoneClient:
     def _join_relay(self, deadline: float) -> None:
         """Ask the relay for the host's public address (room rendezvous)."""
         assert self.relay_addr is not None and self.room
-        join = encode_control({"t": "join", "room": self.room})
+        auth = relay_room_auth(derive_relay_key(self.master), self.room)
+        join = encode_control({"t": "join", "room": self.room, "auth": auth})
         next_send = 0.0
         while time.monotonic() < deadline and self.relay_host_addr is None:
             now = time.monotonic()
@@ -196,6 +219,8 @@ class PhoneClient:
             if not msg:
                 continue
             if msg.get("t") == "peer" and "host" in msg:
+                if not hmac.compare_digest(str(msg.get("auth", "")), auth):
+                    continue
                 try:
                     self.relay_host_addr = (str(msg["host"][0]), int(msg["host"][1]))
                 except (TypeError, ValueError, IndexError, KeyError):
@@ -313,6 +338,28 @@ class PhoneClient:
         payload = struct.pack("<HI", fps, bitrate)
         self.sock.sendto(self.c2h.seal(T_QUALITY, payload), self.host_addr)
 
+    def request_rotate_code(self) -> None:
+        """Ask the host to rotate the pairing code. The reply lands in
+        ``rotated_code`` after ``poll()``."""
+        self.rotated_code = None
+        self.sock.sendto(self.c2h.seal(T_ROTATE_CODE, b""), self.host_addr)
+
+    def send_power(self, action: int) -> None:
+        """Ask the host to lock, sign out, sleep or restart. The answer lands
+        in ``power_results`` after ``poll()``."""
+        self.sock.sendto(self.c2h.seal(T_POWER, pack_power(action)), self.host_addr)
+
+    def request_monitors(self) -> None:
+        """Ask the host for its monitor list (T_MONITORS_RESULT reply)."""
+        self.monitors = None
+        self.sock.sendto(self.c2h.seal(T_MONITORS, b""), self.host_addr)
+
+    def select_monitor(self, index: int) -> None:
+        """Ask the host to share monitor `index`. The reply lands in
+        ``monitors`` after ``poll()``."""
+        self.monitors = None
+        self.sock.sendto(self.c2h.seal(T_MONITORS, bytes([index & 0xFF])), self.host_addr)
+
     def send_clipboard(self, text: str) -> int:
         """Put text on the laptop clipboard. Returns bytes sent (<= 8192)."""
         payload = encode_clipboard_text(text)
@@ -419,6 +466,18 @@ class PhoneClient:
                 self.pongs += 1
             elif t == T_CURSOR:
                 self.cursor_updates += 1
+            elif t == T_ROTATE_CODE_RESULT:
+                self.rotated_code = payload.decode("utf-8", "replace")
+            elif t == T_POWER_RESULT:
+                try:
+                    self.power_results.append(unpack_power_result(payload))
+                except ProtocolError:
+                    pass
+            elif t == T_MONITORS_RESULT:
+                try:
+                    self.monitors = unpack_monitors_result(payload)
+                except ProtocolError:
+                    pass
             elif t == T_CLIPBOARD_DATA:
                 try:
                     self.clipboard_replies.append(unpack_clipboard_data(payload))

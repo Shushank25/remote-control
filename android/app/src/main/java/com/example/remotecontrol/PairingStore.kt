@@ -196,6 +196,13 @@ object PairingStore {
         return list
     }
 
+    /** Save a new pairing code for a saved laptop (#94). */
+    fun updateCode(ctx: Context, key: String, code: String): LaptopList {
+        val list = loadList(ctx).updateCode(key, code)
+        saveList(ctx, list)
+        return list
+    }
+
     /** Old single-laptop API: save the active laptop. */
     fun save(ctx: Context, saved: Saved) {
         upsert(ctx, saved)

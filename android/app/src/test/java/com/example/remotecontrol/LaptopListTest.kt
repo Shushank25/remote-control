@@ -86,4 +86,24 @@ class LaptopListTest {
         assertNull(LaptopList.fromJson("{}"))
         assertEquals(list.laptops.first(), LaptopList.fromJson(list.toJson())!!.laptops.first())
     }
+
+    @Test
+    fun updateCodeReplacesOnlyTheMatchingLaptop() {
+        val a = pc("A", "aaaaaaaaaaaaaaaa")
+        val b = pc("B", "bbbbbbbbbbbbbbbb", "10.0.0.5")
+        val list = LaptopList().upsert(a).upsert(b)
+        val next = list.updateCode(laptopKey(a), "123456")
+        assertEquals("123456", next.laptops.first { it.hostId == a.hostId }.code)
+        assertEquals("abcdef", next.laptops.first { it.hostId == b.hostId }.code)
+        assertEquals(list.active, next.active)
+        // The new code survives the JSON round trip.
+        val back = LaptopList.fromJson(next.toJson())!!
+        assertEquals("123456", back.laptops.first { it.hostId == a.hostId }.code)
+        // An unknown key changes nothing.
+        assertEquals(next, next.updateCode("nope", "999999"))
+        // A laptop saved without a host id is matched by host and port.
+        val plain = Saved(host = "192.168.1.30", port = 47800, code = "old", hostId = "")
+        val keyed = LaptopList().upsert(plain).updateCode(laptopKey(plain), "new")
+        assertEquals("new", keyed.activeLaptop()?.code)
+    }
 }

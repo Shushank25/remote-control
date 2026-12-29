@@ -58,6 +58,42 @@ Receiver replay protection: a 4096-packet sliding window rejects duplicate and o
 | 0x1F | CLIPBOARD_DATA | host -> phone | `<u8 status, utf8 text>` answer to CLIPBOARD_GET |
 | 0x20 | WAKE | phone -> wake helper | `<u64 unix_time_ns, 16-byte nonce>` (24 bytes) |
 | 0x21 | WAKE_ACK | wake helper -> phone | `<16-byte nonce, u8 state, u8 reserved>` (18 bytes) |
+| 0x22 | ROTATE_CODE | phone -> host | empty; ask the host to rotate the pairing code |
+| 0x23 | ROTATE_CODE_RESULT | host -> phone | `<utf8 new code>` (26 base32 characters) |
+| 0x24 | MONITORS | phone -> host | empty = ask for the list; `<u8 index>` = share that monitor |
+| 0x25 | MONITORS_RESULT | host -> phone | `<u8 current, u8 count, count x (u16 width, u16 height, u8 flags)>` |
+| 0x26 | POWER | phone -> host | `<u8 action>`: 1 lock, 2 sign out, 3 sleep, 4 restart |
+| 0x27 | POWER_RESULT | host -> phone | `<u8 action, u8 status>`: 0 ok, 1 not supported, 2 failed |
+
+### Monitors (#64)
+
+The phone asks for the laptop's monitors with `MONITORS` (empty payload). The
+host answers with `MONITORS_RESULT`:
+
+```
+offset size field
+0      1    current     index of the shared monitor
+1      1    count       number of monitors (1..255)
+2      ...  count x (u16 width, u16 height, u8 flags)
+```
+
+The index is the place in the list, from 0. Flag bit 0 (`0x01`) marks the main
+screen. The list is 7 bytes per monitor, so a full list fits in one datagram.
+
+To share another monitor, the phone sends `MONITORS` with one byte: the index.
+The host checks the index, restarts capture, encoder and pointer mapping on that
+monitor, and answers with `MONITORS_RESULT` (same list, new `current`) and a
+keyframe at the new size. A bad index leaves the current monitor in place and
+the reply has the old `current`. The phone reconfigures its decoder for the
+width and height of the keyframe.
+
+### Power actions (#50)
+
+`POWER` asks the laptop to lock, sign out, sleep or restart. The host runs the
+action off the network thread and answers `POWER_RESULT` with the same action
+and a status: 0 = done, 1 = not supported on this system, 2 = failed. Windows
+runs all four actions. Other systems answer 1. Shutdown and power on are not
+in this message.
 
 ### Handshake
 
@@ -249,11 +285,21 @@ Python reference: `WakeChannel`, `pack_wake`, `unpack_wake`, `pack_wake_ack`, `u
 
 | Message | Direction | Meaning |
 |---|---|---|
-| `{"t":"reg","room":"ABC123"}` | host -> relay | register host address; repeat to keep alive |
-| `{"t":"join","room":"ABC123"}` | client -> relay | ask for the host address |
-| `{"t":"peer","host":[ip,port]}` | relay -> client | host's public address |
-| `{"t":"peer","client":[ip,port]}` | relay -> host | client's public address |
-| `{"t":"error","reason":"..."}` | relay -> client | no such room |
+| `{"t":"reg","room":"ABC123","auth":"<hex>"}` | host -> relay | register host address; repeat to keep alive |
+| `{"t":"join","room":"ABC123","auth":"<hex>"}` | client -> relay | ask for the host address |
+| `{"t":"peer","host":[ip,port],"auth":"<hex>"}` | relay -> client | host's public address |
+| `{"t":"peer","client":[ip,port],"auth":"<hex>"}` | relay -> host | client's public address |
+| `{"t":"error","reason":"..."}` | relay -> client | no such room or wrong proof |
+
+`auth` binds the room to the pairing key. It is lowercase hex:
+`auth = HMAC-SHA256(relay_key, "rc-relay-room-v1|" || room)`, where
+`relay_key = HMAC-SHA256(master, "rc-relay-v1")` and `master` is the key from
+`crypto.derive_master_key`. The relay keeps the first `reg` proof for a room.
+A `reg` or `join` from another address with a different or missing proof is
+rejected. A missing and a wrong proof get the same `error` reply, so the relay
+does not reveal which rooms exist. The relay puts the room proof in each
+`peer` reply, and both sides ignore a `peer` reply whose `auth` does not
+match. Only the paired host and client addresses can forward datagrams.
 
 Non-JSON datagrams are forwarded between the paired host and client (fallback path). The session cipher still protects them end to end; the relay cannot read video or input.
 

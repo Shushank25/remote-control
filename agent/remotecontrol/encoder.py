@@ -63,6 +63,15 @@ ENCODER_OPTIONS = {
 AUTO_ORDER = ("h264_nvenc", "h264_qsv", "h264_amf")
 
 
+def _cv2():
+    """OpenCV if it is installed (it comes with `dxcam[cv2]` on Windows)."""
+    try:
+        import cv2  # type: ignore
+    except ImportError:
+        return None
+    return cv2
+
+
 class H264Encoder:
     def __init__(
         self,
@@ -179,11 +188,32 @@ class H264Encoder:
     def force_keyframe(self) -> None:
         self._force_key = True
 
-    def encode(self, frame_bgr: np.ndarray) -> List[bytes]:
-        vf = av.VideoFrame.from_ndarray(frame_bgr, format="bgr24")
-        if self.name != "libx264":
-            # Hardware encoders take NV12; swscale converts and uploads.
-            vf = vf.reformat(format="nv12")
+    def prepare(self, frame_bgr: np.ndarray) -> np.ndarray:
+        """Convert a BGR frame to the form this encoder wants.
+
+        libx264 wants yuv420p; cv2 converts in about 2 ms, while swscale
+        inside libav takes about 8 ms for a 1080p frame. The host calls this
+        on the capture thread, so the video loop only encodes.
+        """
+        if frame_bgr.ndim == 2 or frame_bgr.shape[:2] != (self.height, self.width):
+            # Already converted, or not the size this encoder was built for.
+            return frame_bgr
+        if self.name == "libx264" and self.width % 2 == 0 and self.height % 2 == 0:
+            cv2 = _cv2()
+            if cv2 is not None:
+                return cv2.cvtColor(frame_bgr, cv2.COLOR_BGR2YUV_I420)
+        return frame_bgr
+
+    def encode(self, frame: np.ndarray) -> List[bytes]:
+        frame = self.prepare(frame)
+        if frame.ndim == 2:
+            # yuv420p from prepare(): a flat I420 array.
+            vf = av.VideoFrame.from_ndarray(frame, format="yuv420p")
+        else:
+            vf = av.VideoFrame.from_ndarray(frame, format="bgr24")
+            if self.name != "libx264":
+                # Hardware encoders take NV12; swscale converts and uploads.
+                vf = vf.reformat(format="nv12")
         vf.pts = self._pts
         vf.time_base = Fraction(1, self.fps)
         self._pts += 1

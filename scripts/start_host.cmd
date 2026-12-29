@@ -9,6 +9,10 @@ if not exist "%LOCALAPPDATA%\RemoteControl" mkdir "%LOCALAPPDATA%\RemoteControl"
 set "LOG=%LOCALAPPDATA%\RemoteControl\host.log"
 set "HLOG=%LOCALAPPDATA%\RemoteControl\helper.log"
 set "HELPER_OFF=%LOCALAPPDATA%\RemoteControl\helper_disabled.flag"
+rem Optional: screen to share, 0 = main (default).
+rem Change the line below, or set RC_MONITOR in the environment.
+set "MONITOR=0"
+if defined RC_MONITOR set "MONITOR=%RC_MONITOR%"
 rem Rotate the logs when they grow past 5 MB (one old file kept).
 if exist "%LOG%" (
   for %%A in ("%LOG%") do if %%~zA GTR 5242880 move /Y "%LOG%" "%LOG%.1" >nul
@@ -27,9 +31,8 @@ set "HELPER_FLAG="
 if exist "%HELPER_OFF%" set "HELPER_FLAG=--no-helper"
 
 rem Wake helper on UDP 47822: a normal user process, no window, no admin.
-if not exist "%HELPER_OFF%" (
-  start "" /b "%ROOT%\.venv\Scripts\python.exe" -u -m remotecontrol helper >> "%HLOG%" 2>&1
-)
+rem It starts in its own hidden process, so it stays up when the host exits.
+if not exist "%HELPER_OFF%" start "" /b wscript //nologo "%ROOT%\scripts\helper_hidden.vbs"
 
-rem Use --capture auto so the host falls back to mss when DXGI is not available.
-"%ROOT%\.venv\Scripts\python.exe" -u -m remotecontrol host --bind 0.0.0.0 --port 47800 --fps 60 --capture auto --injector win %HELPER_FLAG% >> "%LOG%" 2>&1
+rem Use --capture auto: DXGI (dxcam) first, mss when DXGI is not available.
+"%ROOT%\.venv\Scripts\python.exe" -u -m remotecontrol host --bind 0.0.0.0 --port 47800 --fps 60 --capture auto --injector win --monitor %MONITOR% %HELPER_FLAG% >> "%LOG%" 2>&1

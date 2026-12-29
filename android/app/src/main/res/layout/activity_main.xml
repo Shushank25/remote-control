@@ -23,6 +23,16 @@
             android:text="Start the laptop agent and type its pairing code and host id here once. The app saves the laptop details and fills them in next time. Save more than one laptop and pick it from the Saved laptops list."
             android:textSize="14sp" />
 
+        <TextView
+            android:id="@+id/wifiNote"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:text="Not on Wi-Fi. Use the Tailscale address, or join the laptop Wi-Fi."
+            android:textSize="14sp"
+            android:textStyle="bold"
+            android:visibility="gone" />
+
         <Button
             android:id="@+id/laptopsButton"
             android:layout_width="match_parent"

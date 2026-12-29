@@ -8,6 +8,8 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.util.Properties
+import javax.crypto.Mac
+import javax.crypto.spec.SecretKeySpec
 
 /**
  * Cross-language parity tests against vectors produced by the Python reference
@@ -34,6 +36,31 @@ class ProtocolVectorsTest {
     private val wakeTimeNs = props.getProperty("wake_time_ns").toLong()
     private val wakeNonce = hex("wake_nonce")
     private val wakeState = props.getProperty("wake_state").toInt()
+
+    @Test
+    fun monitorVectorsMatchPython() {
+        val raw = hex("monitors_result")
+        val (current, monitors) = unpackMonitorsResult(raw)
+        assertEquals(0, current)
+        assertEquals(2, monitors.size)
+        assertEquals(MonitorInfo(0, 1920, 1080, true), monitors[0])
+        assertEquals(MonitorInfo(1, 2560, 1440, false), monitors[1])
+        assertEquals(hexString("monitors_select"), packMonitorSelect(1).toHex())
+    }
+
+    @Test
+    fun powerVectorsMatchPython() {
+        assertEquals(hexString("power_lock"), packPower(POWER_LOCK).toHex())
+        assertEquals(hexString("power_result_ok"), packPowerResult(POWER_LOCK, POWER_OK).toHex())
+        assertEquals(
+            hexString("power_result_not_supported"),
+            packPowerResult(POWER_RESTART, POWER_NOT_SUPPORTED).toHex(),
+        )
+        assertEquals(
+            POWER_RESTART to POWER_NOT_SUPPORTED,
+            unpackPowerResult(hex("power_result_not_supported")),
+        )
+    }
 
     @Test
     fun wakeKeysMatchPython() {
@@ -100,6 +127,20 @@ class ProtocolVectorsTest {
     @Test
     fun masterKeyMatchesPython() {
         assertEquals(hexString("master"), master.toHex())
+    }
+
+    @Test
+    fun relayRoomAuthMatchesProtocol() {
+        val relayMac = Mac.getInstance("HmacSHA256")
+        relayMac.init(SecretKeySpec(master, "HmacSHA256"))
+        val relayKey = relayMac.doFinal("rc-relay-v1".toByteArray(Charsets.US_ASCII))
+        val roomMac = Mac.getInstance("HmacSHA256")
+        roomMac.init(SecretKeySpec(relayKey, "HmacSHA256"))
+        val expected = roomMac.doFinal(
+            "rc-relay-room-v1|ROOM42".toByteArray(Charsets.UTF_8)
+        ).joinToString("") { "%02x".format(it) }
+        assertEquals(relayKey.toHex(), Crypto.relayKey(master).toHex())
+        assertEquals(expected, Crypto.relayRoomAuth(master, "ROOM42"))
     }
 
     @Test

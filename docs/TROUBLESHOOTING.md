@@ -28,6 +28,17 @@
 
 ## Host or helper stops often
 
+The host writes to `host.log` and the wake helper writes to `helper.log`,
+alongside `pairing.json` in the application data directory:
+
+- Windows: `%LOCALAPPDATA%\RemoteControl\host.log` (host) and
+  `%LOCALAPPDATA%\RemoteControl\helper.log` (helper)
+- Linux/macOS: `$XDG_CONFIG_HOME/remotecontrol/host.log` (or
+  `~/.config/remotecontrol/host.log`) for the host, and the matching
+  `helper.log` for the helper.
+
+If `RC_PAIRING_FILE` is set, both logs are placed alongside that file.
+
 The Startup shortcut starts the host and the wake helper at login. It does not
 restart them if they stop. The most common cause is that Windows went to sleep,
 or that nobody logged in to Windows. Use the two optional steps below if the
@@ -74,9 +85,17 @@ AC sleep timeouts in one step. The manual way is below.
 1. Open a normal PowerShell in the repository folder and register the task:
 
    ```powershell
-   $wd = (Resolve-Path scripts\watchdog.ps1).Path
-   schtasks /Create /TN "RemoteControl watchdog" /TR "powershell.exe -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$wd`"" /SC MINUTE /MO 5 /RL LIMITED /F
+   $wd = (Resolve-Path scripts\watchdog_hidden.vbs).Path
+   schtasks /Create /TN "RemoteControl watchdog" /TR "wscript.exe `"$wd`"" /SC MINUTE /MO 5 /RL LIMITED /F
+   $s = New-ScheduledTaskSettingsSet -Hidden -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -StartWhenAvailable -ExecutionTimeLimit (New-TimeSpan -Minutes 5) -MultipleInstances IgnoreNew
+   Set-ScheduledTask -TaskName "RemoteControl watchdog" -Settings $s
    ```
+
+   The task calls `wscript.exe` (a window program), not `powershell.exe`,
+   so no console window shows on the screen. The launcher
+   `scripts/watchdog_hidden.vbs` then runs `scripts/watchdog.ps1` hidden.
+   If you registered the task with an older command, delete it and add it
+   again with the commands above.
 
    The task runs only while you are logged in. If you move the repository,
    run this command again from the new folder.

@@ -4,6 +4,9 @@ Low-latency remote control of a Windows PC from an Android phone over your
 local network or Tailscale.
 
 [![CI](https://github.com/gaurav09x/remote-control/actions/workflows/ci.yml/badge.svg)](https://github.com/gaurav09x/remote-control/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+[![Stars](https://img.shields.io/github/stars/gaurav09x/remote-control?style=social)](https://github.com/gaurav09x/remote-control/stargazers)
+[![PRs Welcome](https://img.shields.io/badge/PRs-welcome-brightgreen.svg)](CONTRIBUTING.md)
 
 ![Drag a text selection on the Windows desktop from an Android phone](docs/images/demo.gif)
 
@@ -28,6 +31,11 @@ local network or Tailscale.
 - **Wake laptop:** start the host from the phone with an encrypted wake request
   (LAN or Tailscale). An optional LAN wake-up packet can wake the laptop from
   sleep or hibernate.
+- **Keyboard controls:** send Ctrl, Alt, Shift and Windows modifier keys, plus
+  the F1–F12 function keys, from the phone.
+- **Clipboard text:** copy text in either direction between the phone and laptop.
+- **Power menu:** lock, sign out, sleep or restart the laptop with a confirmation.
+- **Monitor picker:** choose which connected laptop display to share.
 - **Clean screen:** the controls and stats overlay hide after 4 seconds. Swipe
   up from the bottom edge, or double-tap the black strip beside the video, to
   show or hide them.
@@ -119,6 +127,15 @@ and install it on the phone. To build the APK yourself, see
    are not secrets. The `mac` is not stored in `pairing.json`. The saved
    `helper_port` is stored there, so a running host and helper can follow it.
 
+   > **Windows:** if Windows shows a firewall prompt when you start the host,
+   > click **Allow access** and tick **Private networks**. If you clicked
+   > **Cancel**, your phone won't be able to connect: open **Windows Security >
+   > Firewall & network protection > Allow an app through firewall**, click
+   > **Change settings**, and tick **Python** on **Private**. If Windows marks
+   > your Wi-Fi as **Public**, set it to **Private** first (see
+   > Troubleshooting). The setup script from step 1 adds port rules only when
+   > run as Administrator, so it does not replace this Cancel fix.
+
 2. Open the app on the phone.
 3. Tap **Find laptop on this Wi-Fi** to fill in the address and port from the
    host's beacon. The beacon also carries the laptop MAC and wake helper port,
@@ -183,6 +200,7 @@ them):
 | `--port` | `47800` | UDP port. |
 | `--fps` | `60` | Capture rate. |
 | `--capture` | `auto` | `dxgis` (Windows), `mss` (X11), `synthetic` (tests). |
+| `--monitor` | `0` | Screen to share, `0` is the main one. The pointer from the phone lands on this screen. A number that does not exist stops the host with a message. |
 | `--injector` | `auto` | `win` (Windows), `x11`, `recording` (tests). |
 | `--encoder` | `auto` | `auto`, `libx264`, or a hardware encoder name. |
 | `--no-keep-awake` | off | Do not keep the laptop awake while the host runs. |
@@ -209,6 +227,26 @@ Pairing data, the instance lock file and the host log live in
 Install [Tailscale](https://tailscale.com/download) on the laptop and the
 phone, sign both in to the same network, and use the laptop's `100.x.y.z`
 address in the app.
+
+### Running the relay (optional)
+
+The relay is a small UDP rendezvous server for connections that cannot reach the laptop directly (see [docs/PROTOCOL.md](docs/PROTOCOL.md)). It only forwards encrypted datagrams between the phone and the host; rooms are bound to the pairing key, so the relay cannot read session traffic. It listens on UDP 47801 by default.
+
+With Docker (the image installs only `cryptography` on top of the Python standard library):
+
+```bash
+docker build -t remotecontrol-relay .
+docker run -d --name remotecontrol-relay -p 47801:47801/udp remotecontrol-relay
+```
+
+Without Docker, from a checkout with the agent dependencies installed:
+
+```bash
+cd agent
+python -m remotecontrol relay --bind 0.0.0.0 --port 47801
+```
+
+`--bind` and `--port` are optional and default to `0.0.0.0` and `47801`. If the relay runs on a server, forward UDP 47801 to it and point the phone and host at that address.
 
 ### Wake the laptop from the phone
 
@@ -316,7 +354,7 @@ docs/                  architecture, protocol and testing notes
 ## Testing
 
 ```bash
-# Python (167 tests: unit, security and loopback end-to-end)
+# Python (198 tests: unit, security and loopback end-to-end)
 cd agent
 ..\.venv\Scripts\python.exe -m pytest        # Windows
 ../.venv/bin/python -m pytest                # Linux and macOS
@@ -358,9 +396,13 @@ Details and limits: [docs/TESTING.md](docs/TESTING.md).
   (`FLAG_SECURE`). Debug builds skip this flag so testers can take screenshots.
   The app has Android backup and cleartext traffic turned off, and stores
   pairing details with a key held in the Android Keystore.
-- Known limits: no forward secrecy, no PAKE, and relay control messages are
-  unauthenticated (payloads stay end-to-end encrypted). A design for forward
-  secrecy and PAKE is in [docs/PAKE_DESIGN.md](docs/PAKE_DESIGN.md).
+- Relay rooms are bound to the pairing key: every relay control message
+  carries an HMAC proof made with a key derived from the pairing key. A
+  stranger who knows the room code cannot claim the room or join it, and data
+  from unpaired addresses is dropped.
+- Known limits: no forward secrecy and no PAKE (payloads stay end-to-end
+  encrypted). A design for forward secrecy and PAKE is in
+  [docs/PAKE_DESIGN.md](docs/PAKE_DESIGN.md).
 
 Report a security issue privately as described in [SECURITY.md](SECURITY.md).
 
@@ -384,11 +426,17 @@ Report a security issue privately as described in [SECURITY.md](SECURITY.md).
 - [Testing](docs/TESTING.md)
 - [Changelog](CHANGELOG.md)
 - [Wake-on-LAN plan](docs/WAKE_PLAN.md)
+- [Frequently asked questions](docs/FAQ.md)
+- [Roadmap](docs/ROADMAP.md)
 - [PAKE and forward secrecy design](docs/PAKE_DESIGN.md)
 
 ## Contributing
 
-See [CONTRIBUTING.md](CONTRIBUTING.md).
+See [CONTRIBUTING.md](CONTRIBUTING.md). If you want to help, start with the
+[good first issues](https://github.com/gaurav09x/remote-control/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22).
+The [FAQ](docs/FAQ.md) answers common setup questions.
+
+If this project helps you, a star helps others find it.
 
 ## License
 

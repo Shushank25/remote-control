@@ -57,6 +57,12 @@ data class LaptopList(
     fun select(key: String): LaptopList =
         if (laptops.any { laptopKey(it) == key }) copy(active = key) else this
 
+    /** Replace the pairing code of a saved laptop (#94). Unknown keys change nothing. */
+    fun updateCode(key: String, code: String): LaptopList =
+        if (laptops.any { laptopKey(it) == key })
+            copy(laptops = laptops.map { if (laptopKey(it) == key) it.copy(code = code) else it })
+        else this
+
     fun toJson(): String {
         val arr = JSONArray()
         for (s in laptops) {

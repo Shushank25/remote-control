@@ -1,6 +1,10 @@
 """Capture, encoder and decoder tests."""
 from __future__ import annotations
 
+import subprocess
+import sys
+from pathlib import Path
+
 import numpy as np
 
 from remotecontrol.capture import SyntheticCapture, create_capture
@@ -67,3 +71,70 @@ def test_idr_detection_small_start_code():
     assert _contains_idr(b"\x00\x00\x01\x65" + b"junk") is True
     assert _contains_idr(b"\x00\x00\x00\x01\x41" + b"junk") is False
     assert _contains_idr(b"") is False
+
+
+_NO_CV2_PRELUDE = (
+    "import sys\n"
+    "class Block:\n"
+    "    def find_spec(self, name, path=None, target=None):\n"
+    "        if name == 'cv2':\n"
+    "            raise ModuleNotFoundError(\"No module named 'cv2'\")\n"
+    "        return None\n"
+    "sys.meta_path.insert(0, Block())\n"
+)
+
+
+def _run_without_cv2(body: str) -> None:
+    # Linux CI does not install OpenCV. Simulate that in a fresh process, so
+    # the import and the encode path cannot depend on cv2 being present.
+    code = (
+        _NO_CV2_PRELUDE
+        + "import numpy as np\n"
+        + "from remotecontrol.encoder import H264Decoder, H264Encoder\n"
+        + "assert 'cv2' not in sys.modules\n"
+        + body
+    )
+    agent_dir = Path(__file__).resolve().parents[1]
+    result = subprocess.run(
+        [sys.executable, "-c", code],
+        cwd=str(agent_dir),
+        capture_output=True,
+        text=True,
+    )
+    assert result.returncode == 0, result.stderr
+
+
+def test_encoder_imports_without_cv2():
+    _run_without_cv2(
+        "enc = H264Encoder.__new__(H264Encoder)\n"
+        "enc.width, enc.height, enc.name = 4, 4, 'libx264'\n"
+        "frame = np.zeros((4, 4, 3), dtype=np.uint8)\n"
+        "assert enc.prepare(frame) is frame\n"
+    )
+
+
+def test_encoder_roundtrip_without_cv2():
+    # No cv2: prepare() returns BGR, and libav (swscale) converts it slowly.
+    # The slower path must still encode and decode correctly.
+    _run_without_cv2(
+        "w, h = 320, 180\n"
+        "frame = np.zeros((h, w, 3), dtype=np.uint8)\n"
+        "frame[:, :, 0] = np.linspace(0, 255, w, dtype=np.uint8)[None, :]\n"
+        "frame[:, :, 1] = np.linspace(0, 255, h, dtype=np.uint8)[:, None]\n"
+        "frame[:, :, 2] = 60\n"
+        "enc = H264Encoder(w, h, fps=30, bitrate=1_000_000, encoder='libx264')\n"
+        "dec = H264Decoder()\n"
+        "assert enc.prepare(frame) is frame\n"
+        "packets = enc.encode(frame)\n"
+        "assert len(packets) == 1\n"
+        "images = dec.decode(packets[0])\n"
+        "assert len(images) == 1 and images[0].shape == (h, w, 3)\n"
+        "mae = float(np.mean(np.abs(images[0].astype(np.int16) - frame.astype(np.int16))))\n"
+        "assert mae < 20.0, f'decoded frame differs too much (MAE {mae:.1f})'\n"
+        "for _ in range(3):\n"
+        "    packets = enc.encode(frame)\n"
+        "    assert len(packets) == 1\n"
+        "    assert len(dec.decode(packets[0])) == 1\n"
+        "enc.close()\n"
+        "dec.close()\n"
+    )

@@ -2,6 +2,20 @@
 
 ## 0.9.0 — unreleased
 
+### Added
+
+- A `Dockerfile` for the relay rendezvous server (Python standard library plus `cryptography` only, UDP 47801) with a small `remotecontrol.relay_main` entry point that avoids the host-only `av`/`numpy` imports, and relay run notes in the README (#131).
+
+### Fixed
+
+- Documentation test counts are up to date again: `docs/ROADMAP.md`, `docs/TESTING.md` and the README now report 198 Python tests and 52 JVM tests, and `docs/TESTING.md` lists `test_clipboard.py`, `test_power.py` and `test_smoke.py` (#114).
+
+- **Relay rooms are tied to the pairing key:** every relay control message now carries a proof made with the pairing key. A stranger who knows the room code cannot claim or join the room, and datagrams from unpaired addresses are dropped.
+- **Tray tooltip shows the app version (#117):** the Windows tray tooltip now includes the installed RemoteControl version alongside its current state and connected-client count.
+- **QR scan clears old optional fields:** a scan for a new laptop (new host id) now clears Tailscale, relay, room and the LAN fallback box, so values from the last laptop do not stay. A scan for a saved laptop loads its saved values. Checked on a real phone.
+- **Find on Wi-Fi clears old optional fields:** when **Find laptop on this Wi-Fi** picks a laptop that is not saved, the Tailscale, relay, room and LAN fallback fields from the last laptop are now cleared. Saved laptops still load their saved values.
+- **Error messages say what to do next (#92):** phone and host errors now add one short next step, for example "Not connected yet. Wait for the laptop screen, then try again." and the helper port errors on the laptop.
+
 - **More than one laptop (#24):** the app saves a list of laptops instead of one. Each entry has a name (for example "Home PC") and its own encrypted blob (Android Keystore). New **Saved laptops** button on the main screen: pick one to fill the form, **Rename current**, **Delete current**. The last used laptop still fills in and connects on a fresh launch. An old saved single laptop moves into the list on first read. **Find laptop on this Wi-Fi** loads the saved entry when a beacon host id matches. No third-party libraries. JVM tests in `LaptopListTest.kt`.
 - **Wake helper drop log (issue #9):** the wake helper now prints a line when it drops a magic packet in verbose mode, so a tester can see why a packet was rejected. One line added to `WakeHelper`.
 - **Copy diagnostics (#56):** a `Copy info` button at the end of the keyboard
@@ -9,6 +23,24 @@
   version, phone model, host address and port, and the numbers of the session.
   The pairing code, the host id and the relay room stay out
   (`diagnosticsText()`, `LinkStats.kt`). JVM tests in `LinkStatsTest.kt`.
+- **Pick the monitor (#64, step 1):** `host --monitor N` shares screen `N`
+  (0 = main, the default), and a number that does not exist stops the host with
+  a message. The pointer lands on the shared screen: until now `WinSendInput`
+  spread the phone screen over all monitors, and `X11Xdotool` counted from the
+  corner of the desktop. Tests in `test_monitor.py`.
+- **Note when not on Wi-Fi (#61):** the main screen shows "Not on Wi-Fi. Use the
+  Tailscale address, or join the laptop Wi-Fi." while the active network is not
+  Wi-Fi, and hides it when Wi-Fi is back. Connect is never blocked. No new
+  permission.
+- **Rotate the pairing code from the phone (#63):** the phone can ask the host
+  to rotate the pairing code during a live session. The host saves the new code
+  (so new connections and the wake helper use it) and replies with it; the
+  current session stays open on the old key. Old code is rejected for new
+  connections. New packet types `T_ROTATE_CODE` (0x22) and
+  `T_ROTATE_CODE_RESULT` (0x23). Python tests in `test_pairing.py`.
+
+- **Docs (#93):** note in the README quick start about accepting the Windows
+  firewall prompt (private networks only) and how to fix it if cancelled.
 
 ## 0.8.0 — 2026-12-28
 

@@ -4,7 +4,7 @@ RecordingInjector : stores events (tests, bench)
 WinSendInput      : Windows SendInput through ctypes (real code, UNTESTED here)
 X11Xdotool        : X11 through the xdotool command (tested against Xvfb)
 
-Normalized coordinates are 0..65535 across the primary screen.
+Normalized coordinates are 0..65535 across the shared monitor.
 """
 from __future__ import annotations
 
@@ -68,6 +68,19 @@ def key_sequence(key: int, pressed: bool, modifiers: int, table: dict[int, int])
     return [(key, True)] + [(m, True) for m in reversed(mods)]
 
 
+def screen_point(event: InputEvent, width: int, height: int, left: int, top: int) -> tuple[int, int]:
+    """Desktop pixel of an event on the monitor with this size and place."""
+    return (
+        left + int(event.x * (width - 1) / 65535),
+        top + int(event.y * (height - 1) / 65535),
+    )
+
+
+def virtual_desk(pixel: int, start: int, length: int) -> int:
+    """SendInput position (0..65535 over all monitors) of the middle of a pixel."""
+    return ((pixel - start) * 2 + 1) * 32768 // length
+
+
 class Injector(ABC):
     @abstractmethod
     def apply(self, event: InputEvent) -> None:
@@ -88,27 +101,20 @@ class RecordingInjector(Injector):
 class X11Xdotool(Injector):
     """Uses xdotool. Requires DISPLAY and the xdotool binary."""
 
-    def __init__(self, width: int, height: int) -> None:
+    def __init__(self, width: int, height: int, left: int = 0, top: int = 0) -> None:
         if shutil.which("xdotool") is None:
             raise RuntimeError("xdotool not found")
-        self.width = width
-        self.height = height
+        self.screen = (width, height, left, top)
 
     def _run(self, *args: str) -> None:
         subprocess.run(["xdotool", *args], check=False, timeout=2)
 
-    def _px(self, event: InputEvent) -> tuple[int, int]:
-        return (
-            int(event.x * (self.width - 1) / 65535),
-            int(event.y * (self.height - 1) / 65535),
-        )
-
     def apply(self, event: InputEvent) -> None:
         if event.type == EV_MOUSE_MOVE:
-            x, y = self._px(event)
+            x, y = screen_point(event, *self.screen)
             self._run("mousemove", str(x), str(y))
         elif event.type == EV_MOUSE_BUTTON:
-            x, y = self._px(event)
+            x, y = screen_point(event, *self.screen)
             self._run("mousemove", str(x), str(y))
             btn = {MOUSE_LEFT: "1", MOUSE_MIDDLE: "2", MOUSE_RIGHT: "3"}.get(event.button, "1")
             self._run("mousedown" if event.pressed else "mouseup", btn)
@@ -166,14 +172,13 @@ def build_vk_map() -> dict[int, int]:
 class WinSendInput(Injector):
     """Windows SendInput injector. UNTESTED in the Linux build sandbox."""
 
-    def __init__(self, width: int, height: int) -> None:
+    def __init__(self, width: int, height: int, left: int = 0, top: int = 0) -> None:
         if sys.platform != "win32":
             raise RuntimeError("WinSendInput requires Windows")
         import ctypes
 
         self._ct = ctypes
-        self.width = width
-        self.height = height
+        self.screen = (width, height, left, top)
         self._user32 = ctypes.windll.user32
         self._vk = build_vk_map()
 
@@ -226,7 +231,10 @@ class WinSendInput(Injector):
         self._user32.SendInput(1, self._ct.byref(inp), self._ct.sizeof(INPUT))
 
     def _abs_xy(self, event: InputEvent) -> tuple[int, int]:
-        return int(event.x * 65535 / 65535), int(event.y * 65535 / 65535)
+        x, y = screen_point(event, *self.screen)
+        # SM_X/Y/CX/CYVIRTUALSCREEN, read each time: monitors come and go.
+        left, top, width, height = map(self._user32.GetSystemMetrics, (76, 77, 78, 79))
+        return virtual_desk(x, left, width), virtual_desk(y, top, height)
 
     def apply(self, event: InputEvent) -> None:
         if event.type in (EV_MOUSE_MOVE, EV_MOUSE_BUTTON):
@@ -253,7 +261,7 @@ class WinSendInput(Injector):
 
 
 def create_injector(
-    backend: str = "auto", width: int = 1920, height: int = 1080
+    backend: str = "auto", width: int = 1920, height: int = 1080, left: int = 0, top: int = 0
 ) -> Injector:
     backend = (backend or "auto").lower()
     if backend == "recording":
@@ -261,17 +269,17 @@ def create_injector(
     if backend == "auto":
         if sys.platform == "win32":
             try:
-                return WinSendInput(width, height)
+                return WinSendInput(width, height, left, top)
             except Exception:
                 return RecordingInjector()
         if sys.platform.startswith("linux"):
             try:
-                return X11Xdotool(width, height)
+                return X11Xdotool(width, height, left, top)
             except Exception:
                 return RecordingInjector()
         return RecordingInjector()
     if backend == "win":
-        return WinSendInput(width, height)
+        return WinSendInput(width, height, left, top)
     if backend == "x11":
-        return X11Xdotool(width, height)
+        return X11Xdotool(width, height, left, top)
     raise ValueError(f"unknown injector backend {backend!r}")
