@@ -268,6 +268,12 @@ class MainActivity : Activity() {
                 return
             }
             nameInput.setText("")
+            // A new laptop starts with the old optional fields empty so values
+            // from the last laptop do not leak.
+            tailscaleInput.setText("")
+            relayInput.setText("")
+            roomInput.setText("")
+            lanFallbackCheck.isChecked = false
             hostInput.setText(hit.ip)
             portInput.setText(hit.info.port.toString())
             if (hostIdInput.text.isBlank()) hostIdInput.setText(hit.info.hostId)
