@@ -359,7 +359,8 @@ Details and limits: [docs/TESTING.md](docs/TESTING.md).
   The app has Android backup and cleartext traffic turned off, and stores
   pairing details with a key held in the Android Keystore.
 - Known limits: no forward secrecy, no PAKE, and relay control messages are
-  unauthenticated (payloads stay end-to-end encrypted).
+  unauthenticated (payloads stay end-to-end encrypted). A design for forward
+  secrecy and PAKE is in [docs/PAKE_DESIGN.md](docs/PAKE_DESIGN.md).
 
 Report a security issue privately as described in [SECURITY.md](SECURITY.md).
 
@@ -383,6 +384,7 @@ Report a security issue privately as described in [SECURITY.md](SECURITY.md).
 - [Testing](docs/TESTING.md)
 - [Changelog](CHANGELOG.md)
 - [Wake-on-LAN plan](docs/WAKE_PLAN.md)
+- [PAKE and forward secrecy design](docs/PAKE_DESIGN.md)
 
 ## Contributing
 
