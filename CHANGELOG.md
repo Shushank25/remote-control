@@ -2,6 +2,7 @@
 
 ## 0.9.0 — unreleased
 
+- **QR scan clears old optional fields:** a scan for a new laptop (new host id) now clears Tailscale, relay, room and the LAN fallback box, so values from the last laptop do not stay. A scan for a saved laptop loads its saved values. Checked on a real phone.
 - **Error messages say what to do next (#92):** phone and host errors now add one short next step, for example "Not connected yet. Wait for the laptop screen, then try again." and the helper port errors on the laptop.
 
 - **More than one laptop (#24):** the app saves a list of laptops instead of one. Each entry has a name (for example "Home PC") and its own encrypted blob (Android Keystore). New **Saved laptops** button on the main screen: pick one to fill the form, **Rename current**, **Delete current**. The last used laptop still fills in and connects on a fresh launch. An old saved single laptop moves into the list on first read. **Find laptop on this Wi-Fi** loads the saved entry when a beacon host id matches. No third-party libraries. JVM tests in `LaptopListTest.kt`.

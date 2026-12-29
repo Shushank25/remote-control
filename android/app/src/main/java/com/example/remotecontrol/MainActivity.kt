@@ -501,6 +501,15 @@ class MainActivity : Activity() {
         // A scanned code may be for a new laptop: clear the name field. A
         // known laptop keeps its saved name (upsert).
         findViewById<EditText>(R.id.nameInput).setText("")
+        // Tailscale, relay, room and LAN fallback are not in the QR code. A
+        // known laptop (same host id) keeps its saved values. A new laptop
+        // starts with them empty so values from the last laptop do not leak.
+        val saved = PairingStore.loadList(this).laptops
+            .firstOrNull { it.hostId.equals(hostId, ignoreCase = true) }
+        findViewById<EditText>(R.id.tailscaleInput).setText(saved?.tailscale ?: "")
+        findViewById<EditText>(R.id.relayInput).setText(saved?.relay ?: "")
+        findViewById<EditText>(R.id.roomInput).setText(saved?.room ?: "")
+        findViewById<CheckBox>(R.id.lanFallbackCheck).isChecked = saved?.lanFallback ?: false
         val statusText = findViewById<TextView>(R.id.statusText)
         statusText.text = "QR code scanned. Connecting..."
         findViewById<Button>(R.id.connectButton).performClick()
