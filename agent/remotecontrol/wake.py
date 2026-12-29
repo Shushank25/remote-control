@@ -412,8 +412,10 @@ class WakeHelper:
             return None
         try:
             reply = self._handle_valid(data, addr, now)
-        except (ProtocolError, InvalidTag, ValueError, OSError):
+        except (ProtocolError, InvalidTag, ValueError, OSError) as exc:
             reply = None
+            if self.verbose:
+                print(f"[helper] dropped wake from {ip}: {type(exc).__name__}: {exc}", flush=True)
         if reply is None:
             self._note_failure(ip, now)
             self.dropped += 1
