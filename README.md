@@ -443,6 +443,7 @@ Report a security issue privately as described in [SECURITY.md](SECURITY.md).
 - [Wake-on-LAN plan](docs/WAKE_PLAN.md)
 - [Frequently asked questions](docs/FAQ.md)
 - [Roadmap](docs/ROADMAP.md)
+- [Windows service design (issue #29)](docs/SERVICE_DESIGN.md)
 
 ## Contributing
 
