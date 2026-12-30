@@ -429,6 +429,7 @@ Report a security issue privately as described in [SECURITY.md](SECURITY.md).
 - [Frequently asked questions](docs/FAQ.md)
 - [Roadmap](docs/ROADMAP.md)
 - [PAKE and forward secrecy design](docs/PAKE_DESIGN.md)
+- [Windows service design (issue #29)](docs/SERVICE_DESIGN.md)
 
 ## Contributing
 
