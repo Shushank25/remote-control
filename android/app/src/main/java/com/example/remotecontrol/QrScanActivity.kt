@@ -6,8 +6,10 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
+import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.ImageFormat
+import android.graphics.Paint
 import android.hardware.camera2.CameraCaptureSession
 import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CameraDevice
@@ -22,9 +24,11 @@ import android.view.Gravity
 import android.view.Surface
 import android.view.SurfaceHolder
 import android.view.SurfaceView
+import android.view.View
 import android.view.WindowManager
 import android.widget.Button
 import android.widget.FrameLayout
+import android.widget.LinearLayout
 import android.widget.TextView
 
 /**
@@ -43,6 +47,12 @@ class QrScanActivity : Activity(), SurfaceHolder.Callback {
     private var surfaceReady = false
     private var started = false
     private var frameSize = Size(1280, 720)
+    private var cameraId: String? = null
+    private var torchAvailable = false
+    private var torchOn = false
+    private var previewRequest: CaptureRequest.Builder? = null
+    private lateinit var torchButton: Button
+    private lateinit var viewfinder: ViewfinderView
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -60,13 +70,29 @@ class QrScanActivity : Activity(), SurfaceHolder.Callback {
             setPadding(16, 16, 16, 16)
             gravity = Gravity.CENTER
         }
+        viewfinder = ViewfinderView(this)
+        torchButton = Button(this).apply {
+            text = "Torch on"
+            isEnabled = false
+            setOnClickListener { toggleTorch() }
+        }
         val cancel = Button(this).apply {
             text = "Cancel"
             setOnClickListener { finish() }
         }
+        val buttons = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(24, 24, 24, 24)
+            addView(torchButton)
+            addView(cancel)
+        }
         val root = FrameLayout(this).apply {
             setBackgroundColor(Color.BLACK)
             addView(previewView, FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT,
+            ))
+            addView(viewfinder, FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT,
                 FrameLayout.LayoutParams.MATCH_PARENT,
             ))
@@ -75,7 +101,7 @@ class QrScanActivity : Activity(), SurfaceHolder.Callback {
                 FrameLayout.LayoutParams.WRAP_CONTENT,
                 Gravity.TOP,
             ))
-            addView(cancel, FrameLayout.LayoutParams(
+            addView(buttons, FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.WRAP_CONTENT,
                 FrameLayout.LayoutParams.WRAP_CONTENT,
                 Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL,
@@ -113,6 +139,7 @@ class QrScanActivity : Activity(), SurfaceHolder.Callback {
 
     override fun onPause() {
         super.onPause()
+        turnTorchOff()
         stopCamera()
         stopBackground()
     }
@@ -162,22 +189,27 @@ class QrScanActivity : Activity(), SurfaceHolder.Callback {
 
     private fun openCamera() {
         val manager = getSystemService(Context.CAMERA_SERVICE) as CameraManager
-        var cameraId: String? = null
+        var backId: String? = null
+        var flash = false
         for (id in manager.cameraIdList) {
             val ch = manager.getCameraCharacteristics(id)
             if (ch.get(CameraCharacteristics.LENS_FACING) == CameraCharacteristics.LENS_FACING_BACK) {
-                cameraId = id
+                backId = id
+                flash = ch.get(CameraCharacteristics.FLASH_INFO_AVAILABLE) == true
                 val map = ch.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP)
                 val sizes = map?.getOutputSizes(ImageFormat.YUV_420_888)
                 frameSize = chooseSize(sizes) ?: Size(1280, 720)
                 break
             }
         }
-        if (cameraId == null) {
+        if (backId == null) {
             statusText.text = "No back camera found on this phone."
             return
         }
-        val id = cameraId
+        cameraId = backId
+        torchAvailable = flash
+        if (!torchAvailable) torchButton.text = "No flash"
+        val id = backId
         val reader = ImageReader.newInstance(
             frameSize.width, frameSize.height, ImageFormat.YUV_420_888, 2,
         )
@@ -245,7 +277,10 @@ class QrScanActivity : Activity(), SurfaceHolder.Callback {
                     request.addTarget(previewSurface)
                     request.addTarget(reader.surface)
                     request.set(CaptureRequest.CONTROL_AF_MODE, CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_PICTURE)
+                    request.set(CaptureRequest.FLASH_MODE, CaptureRequest.FLASH_MODE_OFF)
+                    previewRequest = request
                     session.setRepeatingRequest(request.build(), null, backgroundHandler)
+                    runOnUiThread { if (torchAvailable) torchButton.isEnabled = true }
                 } catch (e: Exception) {
                     runOnUiThread { statusText.text = "Camera preview failed: ${e.message}" }
                 }
@@ -288,6 +323,7 @@ class QrScanActivity : Activity(), SurfaceHolder.Callback {
 
     private fun finishWith(pairing: QrPairing) {
         if (isFinishing) return
+        turnTorchOff()
         setResult(RESULT_OK, Intent()
             .putExtra("code", pairing.code)
             .putExtra("host_id", pairing.hostId)
@@ -296,6 +332,64 @@ class QrScanActivity : Activity(), SurfaceHolder.Callback {
             .putExtra("helper_port", pairing.helperPort)
             .putExtra("mac", pairing.mac))
         finish()
+    }
+
+    private fun toggleTorch() {
+        if (!torchAvailable) return
+        val next = !torchOn
+        // The camera is open, so setTorchMode() fails with CAMERA_IN_USE.
+        // Set the flash mode in the preview request instead.
+        val builder = previewRequest
+        val session = captureSession
+        if (builder != null && session != null) {
+            try {
+                builder.set(
+                    CaptureRequest.FLASH_MODE,
+                    if (next) CaptureRequest.FLASH_MODE_TORCH else CaptureRequest.FLASH_MODE_OFF,
+                )
+                session.setRepeatingRequest(builder.build(), null, backgroundHandler)
+                torchOn = next
+                torchButton.text = if (torchOn) "Torch off" else "Torch on"
+            } catch (e: Exception) {
+                torchOn = false
+                torchButton.text = "Torch on"
+                statusText.text = "Could not toggle the torch: ${e.message}"
+            }
+            return
+        }
+        val id = cameraId ?: return
+        val manager = getSystemService(Context.CAMERA_SERVICE) as CameraManager
+        try {
+            manager.setTorchMode(id, next)
+            torchOn = next
+            torchButton.text = if (torchOn) "Torch off" else "Torch on"
+        } catch (e: Exception) {
+            torchOn = false
+            torchButton.text = "Torch on"
+            statusText.text = "Could not toggle the torch: ${e.message}"
+        }
+    }
+
+    private fun turnTorchOff() {
+        if (!torchOn) return
+        torchOn = false
+        if (::torchButton.isInitialized) torchButton.text = "Torch on"
+        val builder = previewRequest
+        val session = captureSession
+        if (builder != null && session != null) {
+            try {
+                builder.set(CaptureRequest.FLASH_MODE, CaptureRequest.FLASH_MODE_OFF)
+                session.setRepeatingRequest(builder.build(), null, backgroundHandler)
+                return
+            } catch (_: Exception) {
+            }
+        }
+        val id = cameraId ?: return
+        try {
+            val manager = getSystemService(Context.CAMERA_SERVICE) as CameraManager
+            manager.setTorchMode(id, false)
+        } catch (_: Exception) {
+        }
     }
 
     private fun stopCamera() {
@@ -314,6 +408,31 @@ class QrScanActivity : Activity(), SurfaceHolder.Callback {
         } catch (_: Exception) {
         }
         imageReader = null
+        previewRequest = null
         started = false
+    }
+}
+
+/** Dims the preview and leaves a centered square window for the QR code. */
+private class ViewfinderView(context: Context) : View(context) {
+    private val dim = Paint().apply { color = 0x99000000.toInt() }
+    private val border = Paint().apply {
+        color = Color.WHITE
+        style = Paint.Style.STROKE
+        strokeWidth = 5f
+        isAntiAlias = true
+    }
+
+    override fun onDraw(canvas: Canvas) {
+        val side = minOf(width, height) * 0.65f
+        val left = (width - side) / 2f
+        val top = (height - side) / 2f
+        val right = left + side
+        val bottom = top + side
+        canvas.drawRect(0f, 0f, width.toFloat(), top, dim)
+        canvas.drawRect(0f, bottom, width.toFloat(), height.toFloat(), dim)
+        canvas.drawRect(0f, top, left, bottom, dim)
+        canvas.drawRect(right, top, width.toFloat(), bottom, dim)
+        canvas.drawRect(left, top, right, bottom, border)
     }
 }

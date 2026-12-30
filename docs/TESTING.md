@@ -163,6 +163,22 @@ the port Allow rules, so the phone got "No answer from the host". Setting the
 Wi-Fi network type to **Private** fixed it at once. On a normal network with
 no such block rule the two scoped UDP rules are enough.
 
+## QR scan torch and square window manual checklist (issue #119)
+
+Run on a real Android phone with the debug APK. Record the date, phone and what you saw.
+
+| Check | How | Result |
+|---|---|---|
+| Square window shown | Open the QR scan screen. Expect a dimmed preview with a centered square window and a white border. | **Pass, 2026-12-30.** POCO M2 Pro (Android 12, MIUI), debug APK. Screenshot shows the dimmed preview, the centered square window and the white border. |
+| QR inside the square scans | Show a host pairing QR on the laptop screen. Put the QR inside the square. Expect the scan to fill the fields and connect. | **Pass, 2026-12-30.** POCO M2 Pro (Android 12, MIUI), debug APK. Torch off, 1080 px pairing QR on the laptop screen, about 20 cm away. Camera log: 1280x720 frame, the first frame decoded the 87-character pairing text. The fields were filled and the session opened (the phone showed the laptop desktop). A smaller 720 px QR did not scan; the bigger QR did. |
+| QR outside the square | Put the QR near the screen edge, outside the square. Expect the scan to still work (the square is a guide, not a crop). | pending |
+| Torch on and off | Tap **Torch on** in a dark room. Expect the flash to light up and the button to read **Torch off**. Tap **Torch off**. Expect the flash to go off. | **Pass, 2026-12-30.** POCO M2 Pro (Android 12, MIUI), debug APK. Torch turns on and off and the button label changes. The torch is set with `FLASH_MODE_TORCH` in the preview request; `setTorchMode` failed with `CAMERA_IN_USE` while the app camera was open, so it is only a fallback. |
+| Torch off on pause | Turn the torch on, then press Home or switch apps. Expect the flashlight to go off. | pending |
+| Torch off on scan success | Turn the torch on, then scan a valid QR. Expect the flash to go off before the screen closes. | pending |
+| Phone without flash | Open the screen on a phone or emulator with no back flash. Expect the torch button to be disabled and to read **No flash**. | pending |
+
+Note: with the torch on, the scan does not read a QR on a bright laptop screen. The torch light reflects off the screen back into the lens and washes out the QR. Tilt the phone about 15-20 degrees, or turn the torch off for a bright screen. The torch is mainly for a printed QR in a dark room. Tested with the torch on and the QR on the laptop screen: scan failed. With the torch off, the scan passed.
+
 ## How the numbers are measured
 
 Host and client put `time.monotonic_ns()` stamps in the video metadata at

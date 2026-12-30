@@ -4,6 +4,7 @@
 
 ### Added
 
+- **Torch button and square scan window on the QR scan screen (#119):** `QrScanActivity` now has a Torch button that turns the camera flash on and off (disabled and reads **No flash** when the phone has no flash) and turns the torch off in `onPause` and on close. A dimmed overlay with a centered square window marks where to put the QR code.
 - A `Dockerfile` for the relay rendezvous server (Python standard library plus `cryptography` only, UDP 47801) with a small `remotecontrol.relay_main` entry point that avoids the host-only `av`/`numpy` imports, and relay run notes in the README (#131).
 
 ### Fixed
