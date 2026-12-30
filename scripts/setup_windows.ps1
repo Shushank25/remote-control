@@ -1,12 +1,38 @@
 # Run this once on the Windows laptop:
 #   powershell -ExecutionPolicy Bypass -File scripts\setup_windows.ps1
 # Optional: -NoHelper skips the wake helper and the UDP 47822 firewall rule.
+# Optional: -Uninstall removes the Startup shortcut and scheduled tasks.
 param(
-    [switch]$NoHelper
+    [switch]$NoHelper,
+    [switch]$Uninstall
 )
 
 $ErrorActionPreference = "Stop"
 $Root = Split-Path -Parent (Split-Path -Parent $MyInvocation.MyCommand.Path)
+
+if ($Uninstall) {
+    Write-Host "== RemoteControl uninstall =="
+    $Startup = [Environment]::GetFolderPath("Startup")
+    $Shortcut = Join-Path $Startup "RemoteControl host.lnk"
+    if (Test-Path $Shortcut) {
+        Remove-Item $Shortcut -Force
+        Write-Host "Removed Startup shortcut."
+    }
+    try {
+        schtasks /Delete /TN "RemoteControl host" /F 2>$null | Out-Null
+        Write-Host "Removed scheduled task 'RemoteControl host'."
+    } catch {
+        Write-Host "No scheduled task 'RemoteControl host' to remove."
+    }
+    try {
+        schtasks /Delete /TN "RemoteControl watchdog" /F 2>$null | Out-Null
+        Write-Host "Removed scheduled task 'RemoteControl watchdog'."
+    } catch {
+        Write-Host "No scheduled task 'RemoteControl watchdog' to remove."
+    }
+    Write-Host "Uninstall complete. Firewall rules and Python environment were left in place."
+    exit 0
+}
 $Agent = Join-Path $Root "agent"
 $Venv = Join-Path $Root ".venv"
 $Python = Join-Path $Venv "Scripts\python.exe"
@@ -95,15 +121,38 @@ if ($EnableHelper) {
 }
 
 # 5. Auto-start at login
+# Two options: a Startup-folder shortcut (current, default) or a scheduled task
+# triggered at logon with /RL HIGHEST so the host runs across UAC prompts.
 $Startup = [Environment]::GetFolderPath("Startup")
 $Shortcut = Join-Path $Startup "RemoteControl host.lnk"
-$Wsh = New-Object -ComObject WScript.Shell
-$Lnk = $Wsh.CreateShortcut($Shortcut)
-$Lnk.TargetPath = "wscript.exe"
-$Lnk.Arguments = "`"$Root\scripts\host_hidden.vbs`""
-$Lnk.WorkingDirectory = $Root
-$Lnk.Save()
-Write-Host "Auto-start shortcut created in the Startup folder (host and helper)."
+$UseTask = $false
+if (-not $NoHelper) {
+    $answer = Read-Host "Use a scheduled task at logon instead of the Startup shortcut? Runs the host across UAC prompts. [y/N]"
+    if ($answer -match "^(y|yes)$") { $UseTask = $true }
+}
+if ($UseTask) {
+    try {
+        schtasks /Create /TN "RemoteControl host" /TR "wscript.exe `"$Root\scripts\host_hidden.vbs`"" /SC LOGON /RL HIGHEST /F | Out-Null
+        if ($LASTEXITCODE -eq 0) {
+            Write-Host "Scheduled task 'RemoteControl host' created: starts at logon with highest rights (runs across UAC)."
+        } else {
+            Write-Host "Could not create the scheduled task. Falling back to the Startup shortcut."
+            $UseTask = $false
+        }
+    } catch {
+        Write-Host "Could not create the scheduled task: $_. Falling back to the Startup shortcut."
+        $UseTask = $false
+    }
+}
+if (-not $UseTask) {
+    $Wsh = New-Object -ComObject WScript.Shell
+    $Lnk = $Wsh.CreateShortcut($Shortcut)
+    $Lnk.TargetPath = "wscript.exe"
+    $Lnk.Arguments = "`"$Root\scripts\host_hidden.vbs`""
+    $Lnk.WorkingDirectory = $Root
+    $Lnk.Save()
+    Write-Host "Auto-start shortcut created in the Startup folder (host and helper)."
+}
 
 # 5b. Watchdog task (default on) and AC sleep
 # The watchdog restarts the host and helper if they stop. It runs every 5 minutes

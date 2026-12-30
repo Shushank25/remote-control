@@ -18,6 +18,7 @@
 
 - **More than one laptop (#24):** the app saves a list of laptops instead of one. Each entry has a name (for example "Home PC") and its own encrypted blob (Android Keystore). New **Saved laptops** button on the main screen: pick one to fill the form, **Rename current**, **Delete current**. The last used laptop still fills in and connects on a fresh launch. An old saved single laptop moves into the list on first read. **Find laptop on this Wi-Fi** loads the saved entry when a beacon host id matches. No third-party libraries. JVM tests in `LaptopListTest.kt`.
 - **Wake helper drop log (issue #9):** the wake helper now prints a line when it drops a magic packet in verbose mode, so a tester can see why a packet was rejected. One line added to `WakeHelper`.
+- **Scheduled task at logon (issue #29):** setup_windows.ps1 now offers a scheduled task triggered at logon with highest rights, so the host runs across UAC prompts. Added an `-Uninstall` switch to remove the shortcut and tasks.
 - **Copy diagnostics (#56):** a `Copy info` button at the end of the keyboard
   row copies a short plain-text block to paste into an issue: app and Android
   version, phone model, host address and port, and the numbers of the session.
