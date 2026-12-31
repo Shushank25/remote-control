@@ -1615,12 +1615,9 @@ class SessionActivity : Activity() {
                 }
             } catch (_: Exception) {
             }
-            if (SessionUi.shouldLockOnLeave(autoLockOnLeave, connected)) {
-                session.requestPower(POWER_LOCK)
-                try {
-                    Thread.sleep(80)
-                } catch (_: InterruptedException) {
-                }
+            val lockAction = SessionUi.lockActionOnClose(autoLockOnLeave, connected)
+            if (lockAction != null) {
+                session.sendPowerBeforeClose(lockAction)
             }
             session.stop()
         }

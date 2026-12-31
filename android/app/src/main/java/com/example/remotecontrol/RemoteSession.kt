@@ -300,6 +300,24 @@ class RemoteSession(
         pendingPower = action
     }
 
+    /** Send a power action now, before the session closes (#258).
+     *  Stops the input thread first, so only this thread seals with c2h. */
+    fun sendPowerBeforeClose(action: Int) {
+        val t = inputThread
+        if (t != null && t !== Thread.currentThread()) {
+            t.interrupt()
+            try {
+                t.join(300)
+            } catch (_: InterruptedException) {
+            }
+        }
+        if (!keysReady) return
+        try {
+            sendRaw(c2h.seal(T_POWER, packPower(action)))
+        } catch (_: Exception) {
+        }
+    }
+
     /** Ask the host for its monitor list. The reply comes to onMonitors().
      *  Called from the UI thread: queued for the input thread. */
     fun requestMonitors() {

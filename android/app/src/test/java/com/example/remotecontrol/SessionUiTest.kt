@@ -2,6 +2,7 @@ package com.example.remotecontrol
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -26,6 +27,9 @@ class SessionUiTest {
         assertTrue(SessionUi.shouldLockOnLeave(true, true))
         assertFalse(SessionUi.shouldLockOnLeave(false, true))
         assertFalse(SessionUi.shouldLockOnLeave(true, false))
+        assertEquals(POWER_LOCK, SessionUi.lockActionOnClose(true, true))
+        assertNull(SessionUi.lockActionOnClose(false, true))
+        assertNull(SessionUi.lockActionOnClose(true, false))
     }
 
     @Test
