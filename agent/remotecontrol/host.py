@@ -431,6 +431,9 @@ class Host:
         self.feedback_packets = 0
         self.client_feedback: Optional[dict] = None
         self._loss_seen_at: Optional[float] = None
+        self._prep_raw = None
+        self._prep_frame = None
+        self._prep_encoder = None
         self.input_detail = {
             "moves": 0, "left_down": 0, "left_up": 0, "right_down": 0,
             "right_up": 0, "middle_down": 0, "middle_up": 0,
@@ -1111,11 +1114,7 @@ class Host:
             cap_t0 = time.monotonic_ns()
             with self._pipeline_lock:
                 try:
-                    frame = self.capture.grab()
-                    # Convert here, not in the video loop, so the video loop
-                    # only encodes and sends. The conversion is part of
-                    # capture time.
-                    frame = self.encoder.prepare(frame)
+                    frame = self._prepare_frame(self.capture.grab())
                 except Exception as exc:
                     if self._stop.is_set():
                         break
@@ -1135,10 +1134,29 @@ class Host:
                 except queue.Full:
                     pass
 
+    def _prepare_frame(self, raw):
+        """Convert and scale one grabbed frame, reusing the last result.
+
+        DXGI returns the same object while the screen is still. Reuse the
+        prepared frame then, to skip the convert and scale cost. A changed
+        screen gives a new object. The cache is dropped when the encoder or
+        the capture size changes.
+        """
+        if (raw is self._prep_raw and self._prep_frame is not None
+                and self.encoder is self._prep_encoder):
+            return self._prep_frame
+        frame = self.encoder.prepare(raw)
+        self._prep_raw = raw
+        self._prep_frame = frame
+        self._prep_encoder = self.encoder
+        return frame
+
     def _restart_capture(self, exc: Exception) -> None:
         """Build a new capture source after an error, keeping the stream size."""
         if self.cfg.verbose:
             print(f"[host] capture error: {exc!r}; restarting capture", flush=True)
+        self._prep_raw = None
+        self._prep_frame = None
         old, self.capture = self.capture, None
         if old is not None:
             try:
