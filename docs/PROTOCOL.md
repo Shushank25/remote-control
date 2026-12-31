@@ -168,7 +168,10 @@ offset size field
   datagram (XOR of all chunks padded to the longest chunk, plus the frame
   data length). The phone rebuilds any one lost fragment from them. The
   Python phone and the Android app send this flag; an old phone without it
-  gets the old stream. Video has no NACK; a frame that cannot be rebuilt is
+  gets the old stream. FEC is adaptive: the host sends the two extra
+  datagrams only while the phone reports lost frames in T_STATS, and for
+  10 s after the last report. A clean link gets no extra datagrams. Video
+  has no NACK; a frame that cannot be rebuilt is
   still recovered with a keyframe request. `VIDEO_FEC` and the plaintext
   `HELLO_REJECT` header share the id `0x17`: a `VIDEO_FEC` datagram is
   always encrypted and only arrives after `HELLO_ACK`.
