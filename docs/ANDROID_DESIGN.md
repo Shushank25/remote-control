@@ -145,7 +145,7 @@ four tabs and pages:
 
 - **Display:** `Screens`, quality presets (Low, Medium, High), frame rate choices (20, 30, 60 fps), `Full screen: On/Off` and `Scale` (-, percent, +). A picked preset or frame rate marks the matching buttons with the accent fill.
 - **Input:** the touch mode, a short gesture hint and `Middle click`.
-- **Security:** `Priv:on` or `Priv:off` and a short note.
+- **Security:** `Priv:on` or `Priv:off`, a short note and `Mute host` (sends the media mute key).
 - **Tools:** `Get clip`, `Rotate code`, `Power` and `Report`.
 - **Shortcuts:** full-width `KeyButton` rows for Copy, Paste, Cut, Select all, Undo, Save, Start, Show desktop, Switch windows, Lock screen, Close window, Screen snip and Escape.
 - **Keyboard:** three tabs. `Text` sends typed text, `Shortcuts` shows the same shortcut rows, and `PC keyboard` shows letter, digit and punctuation keys plus Esc, Tab, Bksp, Enter and Space. Tapping the dim layer closes the sheet.

@@ -311,6 +311,8 @@
     <string name="panel_input_hint">Tap to click. Drag to select. Long press for right click.</string>
     <string name="panel_middle_click">Middle click</string>
     <string name="cd_panel_middle">Middle mouse button</string>
-    <string name="panel_private_note">Blanks the laptop screen during the session.</string>
+    <string name="panel_private_note">Blanks the laptop screen during the session.</string>
+    <string name="panel_mute_host">Mute host</string>
+    <string name="cd_panel_mute_host">Send the mute key to the laptop</string>
     <string name="above_panel_screens">Choose the laptop screen to share.</string>
 </resources>
