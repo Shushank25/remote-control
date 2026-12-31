@@ -131,14 +131,26 @@ The bottom panel (`controls`, `bg_panel_bottom`) has two rows:
 - The key row (`keyRow`): Ctrl, Alt, Shift, Win, F1..F24, media keys and
   Copy info. Keys are `item_key.xml` buttons with the `KeyButton` style. A
   sticky modifier that is on uses the accent fill and its content description
-  says `on` or `off`.
+  says `on` or `off`. The rail `Keys` button shows or hides this row.
 - The command area (`controlBar`): first the text field and `Send`, then a
-  scrollable row with paste, get clip, private, rotate, power, screens,
-  report, Esc, Tab, Enter, Bksp, Mid, zoom out, zoom percent, zoom in and
-  quality.
+  scrollable row with paste, Esc, Tab, Enter, Bksp, zoom out, zoom percent,
+  zoom in and quality.
+
+The right rail (`sideRail`) sits at the end edge and shows with the controls.
+It has `Panel`, `Keys`, `Desktop` (Win+D) and `Windows` (Alt+Tab).
+
+`Panel` opens the panel sheet (`panelSheet`, `bg_panel_sheet`) over a dim
+layer. Tap the dim layer, `Close` or system back to close it. The sheet has
+four tabs and pages:
+
+- **Display:** `Screens`, `Full screen: On/Off` and `Scale` (-, percent, +).
+- **Input:** the touch mode, a short gesture hint and `Middle click`.
+- **Security:** `Priv:on` or `Priv:off` and a short note.
+- **Tools:** `Get clip`, `Rotate code`, `Power` and `Report`.
 
 The drag lock marker sits at the top center. The zoom percent is the only
-moving element on this screen (CountUp).
+moving element on this screen (CountUp). The panel opens and closes without
+animation so the video stays smooth.
 
 ## QR scan screen
 

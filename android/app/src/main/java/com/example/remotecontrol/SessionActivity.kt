@@ -72,6 +72,14 @@ class SessionActivity : Activity() {
     // #177: full stats text for the report dialog; the overlay shows two short lines.
     private var fullStats = ""
     private var privateButton: Button? = null
+    // #254: right rail and the panel sheet with four pages.
+    private var sideRail: View? = null
+    private var panelSheet: View? = null
+    private var panelScrim: View? = null
+    private lateinit var panelZoomText: TextView
+    private var panelOpen = false
+    private var fullscreenOn = true
+    private var keysShown = true
     // Step C: top bar and connection pill.
     private var sessionTopBar: View? = null
     private var sessionPill: TextView? = null
@@ -203,6 +211,10 @@ class SessionActivity : Activity() {
         statsText = findViewById(R.id.statsText)
         textInput = findViewById(R.id.textInput)
         zoomText = findViewById(R.id.zoomText)
+        panelZoomText = findViewById(R.id.panelZoomText)
+        sideRail = findViewById(R.id.sideRail)
+        panelSheet = findViewById(R.id.panelSheet)
+        panelScrim = findViewById(R.id.panelScrim)
         dragMarker = findViewById(R.id.dragMarker)
         sessionTopBar = findViewById(R.id.sessionTopBar)
         sessionPill = findViewById(R.id.sessionPill)
@@ -312,6 +324,7 @@ class SessionActivity : Activity() {
             }
         }
         buildKeyRow()
+        setupRailAndPanel()
         // Paste: copy the phone clipboard text to the laptop clipboard.
         findViewById<Button>(R.id.pasteButton).setOnClickListener {
             val cm = getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
@@ -500,6 +513,7 @@ class SessionActivity : Activity() {
         controls.visibility = View.VISIBLE
         statsText.visibility = View.VISIBLE
         sessionTopBar?.visibility = View.VISIBLE
+        sideRail?.visibility = View.VISIBLE
         scheduleHideControls()
     }
 
@@ -510,8 +524,9 @@ class SessionActivity : Activity() {
     }
 
     private fun hideControls() {
-        if (destroyed || textInput.hasFocus()) return
+        if (destroyed || panelOpen || textInput.hasFocus()) return
         controls.visibility = View.INVISIBLE
+        sideRail?.visibility = View.INVISIBLE
         // Keep the reconnect message and the top bar on screen while not connected.
         if (connected) {
             statsText.visibility = View.INVISIBLE
@@ -527,6 +542,7 @@ class SessionActivity : Activity() {
             controls.visibility = View.INVISIBLE
             statsText.visibility = View.INVISIBLE
             sessionTopBar?.visibility = View.INVISIBLE
+            sideRail?.visibility = View.INVISIBLE
         } else {
             showControls()
         }
@@ -926,20 +942,146 @@ class SessionActivity : Activity() {
         }
         window.statusBarColor = Color.BLACK
         window.navigationBarColor = Color.BLACK
+        applyFullscreenFlags()
+    }
+
+    /** Full screen on hides the system bars; off shows them for the panel and keyboard. */
+    private fun applyFullscreenFlags() {
         @Suppress("DEPRECATION")
-        window.decorView.systemUiVisibility = (
-            View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+        window.decorView.systemUiVisibility = if (fullscreenOn) {
+            (View.SYSTEM_UI_FLAG_LAYOUT_STABLE
                 or View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
                 or View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
                 or View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
                 or View.SYSTEM_UI_FLAG_FULLSCREEN
-                or View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
-            )
+                or View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY)
+        } else {
+            View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+        }
+    }
+
+    private fun setFullscreenOn(on: Boolean) {
+        fullscreenOn = on
+        updateFullscreenLabel()
+        applyFullscreenFlags()
+    }
+
+    private fun updateFullscreenLabel() {
+        val state = getString(if (fullscreenOn) R.string.state_on else R.string.state_off)
+        findViewById<Button>(R.id.panelFullscreenButton).text =
+            getString(R.string.panel_fullscreen_state, state)
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
-        if (hasFocus) enterFullscreen()
+        if (hasFocus) applyFullscreenFlags()
+    }
+
+    @Suppress("DEPRECATION")
+    override fun onBackPressed() {
+        if (panelOpen) closePanel() else super.onBackPressed()
+    }
+
+    // -- right rail and panel (#254) ----------------------------------------
+
+    private fun setupRailAndPanel() {
+        sideRail?.setOnTouchListener { _, _ ->
+            scheduleHideControls()
+            false
+        }
+        sideRail?.findViewById<Button>(R.id.railPanelButton)?.setOnClickListener {
+            if (panelOpen) closePanel() else openPanel(PanelPage.DISPLAY)
+        }
+        sideRail?.findViewById<Button>(R.id.railKeysButton)?.setOnClickListener {
+            toggleKeyRow()
+        }
+        sideRail?.findViewById<Button>(R.id.railDesktopButton)?.setOnClickListener {
+            sendCombo(SessionUi.showDesktopCombo())
+        }
+        sideRail?.findViewById<Button>(R.id.railWindowsButton)?.setOnClickListener {
+            sendCombo(SessionUi.switchWindowsCombo())
+        }
+        panelScrim?.setOnClickListener { closePanel() }
+        findViewById<Button>(R.id.panelCloseButton).setOnClickListener { closePanel() }
+        findViewById<Button>(R.id.panelTabDisplay).setOnClickListener {
+            showPanelPage(PanelPage.DISPLAY)
+        }
+        findViewById<Button>(R.id.panelTabInput).setOnClickListener {
+            showPanelPage(PanelPage.INPUT)
+        }
+        findViewById<Button>(R.id.panelTabSecurity).setOnClickListener {
+            showPanelPage(PanelPage.SECURITY)
+        }
+        findViewById<Button>(R.id.panelTabTools).setOnClickListener {
+            showPanelPage(PanelPage.TOOLS)
+        }
+        findViewById<Button>(R.id.panelZoomOutButton).setOnClickListener {
+            zoomAbout(1f / ZOOM_STEP, videoContainer.width / 2f, videoContainer.height / 2f)
+        }
+        findViewById<Button>(R.id.panelZoomInButton).setOnClickListener {
+            zoomAbout(ZOOM_STEP, videoContainer.width / 2f, videoContainer.height / 2f)
+        }
+        findViewById<Button>(R.id.panelFullscreenButton).setOnClickListener {
+            setFullscreenOn(!fullscreenOn)
+        }
+        updateFullscreenLabel()
+    }
+
+    private fun openPanel(page: PanelPage) {
+        panelOpen = true
+        mainHandler.removeCallbacks(hideControlsRunnable)
+        textInput.clearFocus()
+        panelScrim?.visibility = View.VISIBLE
+        panelSheet?.visibility = View.VISIBLE
+        showPanelPage(page)
+    }
+
+    private fun closePanel() {
+        if (!panelOpen) return
+        panelOpen = false
+        panelSheet?.visibility = View.GONE
+        panelScrim?.visibility = View.GONE
+        showControls()
+    }
+
+    private fun showPanelPage(page: PanelPage) {
+        val pages = mapOf(
+            PanelPage.DISPLAY to R.id.panelPageDisplay,
+            PanelPage.INPUT to R.id.panelPageInput,
+            PanelPage.SECURITY to R.id.panelPageSecurity,
+            PanelPage.TOOLS to R.id.panelPageTools,
+        )
+        for ((item, id) in pages) {
+            findViewById<View>(id).visibility = if (item == page) View.VISIBLE else View.GONE
+        }
+        val tabs = mapOf(
+            PanelPage.DISPLAY to R.id.panelTabDisplay,
+            PanelPage.INPUT to R.id.panelTabInput,
+            PanelPage.SECURITY to R.id.panelTabSecurity,
+            PanelPage.TOOLS to R.id.panelTabTools,
+        )
+        for ((item, id) in tabs) {
+            val tab = findViewById<Button>(id)
+            val on = item == page
+            tab.setBackgroundResource(if (on) R.drawable.bg_btn_primary else R.drawable.bg_btn_key)
+            tab.setTextColor(getColor(if (on) R.color.rc_on_accent else R.color.rc_text))
+            tab.isSelected = on
+        }
+    }
+
+    private fun toggleKeyRow() {
+        keysShown = !keysShown
+        keyRow.visibility = if (keysShown) View.VISIBLE else View.GONE
+        val button = sideRail?.findViewById<Button>(R.id.railKeysButton) ?: return
+        button.setBackgroundResource(if (keysShown) R.drawable.bg_btn_primary else R.drawable.bg_btn_key)
+        button.setTextColor(getColor(if (keysShown) R.color.rc_on_accent else R.color.rc_text))
+        button.isSelected = keysShown
+    }
+
+    private fun sendCombo(combo: KeyCombo) {
+        if (!sessionStarted) return
+        session.sendKey(combo.keysym, true, combo.modifiers)
+        session.sendKey(combo.keysym, false, combo.modifiers)
     }
 
     // -- video geometry ------------------------------------------------------
@@ -986,6 +1128,7 @@ class SessionActivity : Activity() {
         // CountUp for the zoom percent, the only motion on the session screen.
         val pct = (zoom * 100).roundToInt()
         UiMotion.countUp(zoomText, zoomShown, pct, { p -> getString(R.string.zoom_percent, p) })
+        panelZoomText.text = getString(R.string.zoom_percent, pct)
         zoomShown = pct
     }
 

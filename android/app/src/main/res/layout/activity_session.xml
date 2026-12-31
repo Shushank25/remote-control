@@ -191,60 +191,6 @@
                         android:contentDescription="@string/cd_paste" />
 
                     <Button
-                        android:id="@+id/getClipboardButton"
-                        style="@style/KeyButton"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:layout_marginEnd="6dp"
-                        android:text="@string/action_get_clip"
-                        android:contentDescription="@string/cd_get_clip" />
-
-                    <Button
-                        android:id="@+id/privateButton"
-                        style="@style/KeyButton"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:layout_marginEnd="6dp"
-                        android:text="@string/key_private_off"
-                        android:contentDescription="@string/cd_private" />
-
-                    <Button
-                        android:id="@+id/rotateCodeButton"
-                        style="@style/KeyButton"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:layout_marginEnd="6dp"
-                        android:text="@string/action_rotate_code"
-                        android:contentDescription="@string/cd_rotate_code" />
-
-                    <Button
-                        android:id="@+id/powerButton"
-                        style="@style/KeyButton"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:layout_marginEnd="6dp"
-                        android:text="@string/action_power"
-                        android:contentDescription="@string/cd_power" />
-
-                    <Button
-                        android:id="@+id/shareScreenButton"
-                        style="@style/KeyButton"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:layout_marginEnd="6dp"
-                        android:text="@string/action_screens"
-                        android:contentDescription="@string/cd_screens" />
-
-                    <Button
-                        android:id="@+id/reportButton"
-                        style="@style/KeyButton"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:layout_marginEnd="6dp"
-                        android:text="@string/action_report"
-                        android:contentDescription="@string/cd_report" />
-
-                    <Button
                         android:id="@+id/escButton"
                         style="@style/KeyButtonLarge"
                         android:layout_width="wrap_content"
@@ -279,15 +225,6 @@
                         android:layout_marginEnd="6dp"
                         android:text="@string/action_bksp"
                         android:contentDescription="@string/cd_bksp" />
-
-                    <Button
-                        android:id="@+id/middleButton"
-                        style="@style/KeyButton"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:layout_marginEnd="6dp"
-                        android:text="@string/action_mid"
-                        android:contentDescription="@string/cd_mid" />
 
                     <Button
                         android:id="@+id/zoomOutButton"
@@ -370,4 +307,331 @@
         android:text="@string/status_connecting"
         android:textColor="@color/rc_text"
         android:textSize="@dimen/text_cap" />
+
+    <!-- Right rail: Panel, Keys, Desktop and Windows. Shows and hides with the controls. -->
+    <LinearLayout
+        android:id="@+id/sideRail"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="end|center_vertical"
+        android:layout_marginEnd="@dimen/space_2"
+        android:gravity="center_horizontal"
+        android:orientation="vertical">
+
+        <Button
+            android:id="@+id/railPanelButton"
+            style="@style/KeyButton"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginBottom="@dimen/space_1"
+            android:minWidth="80dp"
+            android:text="@string/rail_panel"
+            android:contentDescription="@string/cd_rail_panel" />
+
+        <Button
+            android:id="@+id/railKeysButton"
+            style="@style/KeyButton"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginBottom="@dimen/space_1"
+            android:minWidth="80dp"
+            android:text="@string/rail_keys"
+            android:contentDescription="@string/cd_rail_keys" />
+
+        <Button
+            android:id="@+id/railDesktopButton"
+            style="@style/KeyButton"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginBottom="@dimen/space_1"
+            android:minWidth="80dp"
+            android:text="@string/rail_desktop"
+            android:contentDescription="@string/cd_rail_desktop" />
+
+        <Button
+            android:id="@+id/railWindowsButton"
+            style="@style/KeyButton"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:minWidth="80dp"
+            android:text="@string/rail_windows"
+            android:contentDescription="@string/cd_rail_windows" />
+    </LinearLayout>
+
+    <!-- Dim layer behind the panel. Tap to close the panel. -->
+    <View
+        android:id="@+id/panelScrim"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:background="@color/rc_overlay"
+        android:clickable="true"
+        android:focusable="true"
+        android:visibility="gone" />
+
+    <!-- Session panel sheet: Display, Input, Security and Tools pages. -->
+    <LinearLayout
+        android:id="@+id/panelSheet"
+        android:layout_width="@dimen/panel_width"
+        android:layout_height="match_parent"
+        android:layout_gravity="end"
+        android:background="@drawable/bg_panel_sheet"
+        android:clickable="true"
+        android:focusable="true"
+        android:orientation="vertical"
+        android:padding="@dimen/space_4"
+        android:visibility="gone">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <TextView
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:text="@string/panel_title"
+                android:textColor="@color/rc_text"
+                android:textSize="15sp"
+                android:textStyle="bold" />
+
+            <Button
+                android:id="@+id/panelCloseButton"
+                style="@style/KeyButton"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="@string/panel_close"
+                android:contentDescription="@string/cd_panel_close" />
+        </LinearLayout>
+
+        <HorizontalScrollView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="@dimen/space_3"
+            android:scrollbars="none">
+
+            <LinearLayout
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal">
+
+                <Button
+                    android:id="@+id/panelTabDisplay"
+                    style="@style/KeyButtonPrimary"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginEnd="@dimen/space_1"
+                    android:text="@string/panel_page_display" />
+
+                <Button
+                    android:id="@+id/panelTabInput"
+                    style="@style/KeyButton"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginEnd="@dimen/space_1"
+                    android:text="@string/panel_page_input" />
+
+                <Button
+                    android:id="@+id/panelTabSecurity"
+                    style="@style/KeyButton"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginEnd="@dimen/space_1"
+                    android:text="@string/panel_page_security" />
+
+                <Button
+                    android:id="@+id/panelTabTools"
+                    style="@style/KeyButton"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="@string/panel_page_tools" />
+            </LinearLayout>
+        </HorizontalScrollView>
+
+        <ScrollView
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_marginTop="@dimen/space_3"
+            android:layout_weight="1"
+            android:scrollbars="none">
+
+            <LinearLayout
+                android:id="@+id/panelContent"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical">
+
+                <!-- Display page -->
+                <LinearLayout
+                    android:id="@+id/panelPageDisplay"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical">
+
+                    <Button
+                        android:id="@+id/shareScreenButton"
+                        style="@style/ButtonSecondary"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="@string/action_screens"
+                        android:contentDescription="@string/cd_screens" />
+
+                    <Button
+                        android:id="@+id/panelFullscreenButton"
+                        style="@style/ButtonSecondary"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="@dimen/space_2"
+                        android:text="@string/panel_fullscreen_state"
+                        android:contentDescription="@string/cd_panel_fullscreen" />
+
+                    <TextView
+                        style="@style/Caption"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="@dimen/space_4"
+                        android:text="@string/panel_scale" />
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="@dimen/space_1"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal">
+
+                        <Button
+                            android:id="@+id/panelZoomOutButton"
+                            style="@style/KeyButtonLarge"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="@string/action_zoom_out"
+                            android:textSize="15sp"
+                            android:contentDescription="@string/cd_zoom_out" />
+
+                        <TextView
+                            android:id="@+id/panelZoomText"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:gravity="center"
+                            android:text="@string/zoom_percent_default"
+                            android:textColor="@color/rc_text"
+                            android:textSize="@dimen/text_body"
+                            android:textStyle="bold" />
+
+                        <Button
+                            android:id="@+id/panelZoomInButton"
+                            style="@style/KeyButtonLarge"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="@string/action_zoom_in"
+                            android:textSize="15sp"
+                            android:contentDescription="@string/cd_zoom_in" />
+                    </LinearLayout>
+                </LinearLayout>
+
+                <!-- Input page -->
+                <LinearLayout
+                    android:id="@+id/panelPageInput"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical"
+                    android:visibility="gone">
+
+                    <TextView
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="@string/panel_input_mode"
+                        android:textColor="@color/rc_text"
+                        android:textSize="@dimen/text_body"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        style="@style/Caption"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="@dimen/space_1"
+                        android:text="@string/panel_input_hint" />
+
+                    <Button
+                        android:id="@+id/middleButton"
+                        style="@style/ButtonSecondary"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="@dimen/space_4"
+                        android:text="@string/panel_middle_click"
+                        android:contentDescription="@string/cd_panel_middle" />
+                </LinearLayout>
+
+                <!-- Security page -->
+                <LinearLayout
+                    android:id="@+id/panelPageSecurity"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical"
+                    android:visibility="gone">
+
+                    <Button
+                        android:id="@+id/privateButton"
+                        style="@style/ButtonSecondary"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="@string/key_private_off"
+                        android:contentDescription="@string/cd_private" />
+
+                    <TextView
+                        style="@style/Caption"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="@dimen/space_2"
+                        android:text="@string/panel_private_note" />
+                </LinearLayout>
+
+                <!-- Tools page -->
+                <LinearLayout
+                    android:id="@+id/panelPageTools"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical"
+                    android:visibility="gone">
+
+                    <Button
+                        android:id="@+id/getClipboardButton"
+                        style="@style/ButtonSecondary"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="@string/action_get_clip"
+                        android:contentDescription="@string/cd_get_clip" />
+
+                    <Button
+                        android:id="@+id/rotateCodeButton"
+                        style="@style/ButtonSecondary"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="@dimen/space_2"
+                        android:text="@string/action_rotate_code"
+                        android:contentDescription="@string/cd_rotate_code" />
+
+                    <Button
+                        android:id="@+id/powerButton"
+                        style="@style/ButtonSecondary"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="@dimen/space_2"
+                        android:text="@string/action_power"
+                        android:contentDescription="@string/cd_power" />
+
+                    <Button
+                        android:id="@+id/reportButton"
+                        style="@style/ButtonSecondary"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="@dimen/space_2"
+                        android:text="@string/action_report"
+                        android:contentDescription="@string/cd_report" />
+                </LinearLayout>
+            </LinearLayout>
+        </ScrollView>
+    </LinearLayout>
 </FrameLayout>
