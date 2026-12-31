@@ -341,6 +341,12 @@ Run on a real Android phone with the debug APK. Record the date, phone and what 
 
 Note: with the torch on, the scan does not read a QR on a bright laptop screen. The torch light reflects off the screen back into the lens and washes out the QR. Tilt the phone about 15-20 degrees, or turn the torch off for a bright screen. The torch is mainly for a printed QR in a dark room. Tested with the torch on and the QR on the laptop screen: scan failed. With the torch off, the scan passed.
 
+## Lock on leave manual check (issue #258)
+
+| Check | How | Result |
+|---|---|---|
+| Lock on leave from the app | POCO M2 Pro (Android 12, MIUI 14) on the same Wi-Fi as the test laptop. Debug APK from this branch, `Lock on leave` on. Test host on UDP 47899 with synthetic capture and `lock_on_disconnect=True`. Open `MainActivity`, connect from the saved laptop card, wait for live video, then press Back to leave the session. | **Pass, 2026-12-31.** The app opened a live session and showed the test pattern. Pressing Back left the session and the host received `T_POWER` (`rx type=0x26`). Host log: `client connected ...`, `quality set: 60 fps, 4000 kbps`, `[host] power action 1: status 0`. In this test the call to `LockWorkStation` was replaced by a log line, so the laptop did not lock; status 0 is the same value a real lock returns. The same run found and fixed two blockers: the lock packet was sent on the main thread (`NetworkOnMainThreadException`), and a stale reconnect retry cancelled the live session right after connect. |
+
 ## How the numbers are measured
 
 
