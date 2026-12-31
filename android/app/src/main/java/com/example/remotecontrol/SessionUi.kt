@@ -7,7 +7,7 @@ enum class SessionPill { CONNECTING, CONNECTED, RECONNECTING, OFFLINE }
 enum class SessionEvent { STARTED, CONNECTED, RETRY, STOPPED }
 
 /** Pages in the session panel. */
-enum class PanelPage { DISPLAY, INPUT, SECURITY, TOOLS, SHORTCUTS }
+enum class PanelPage { DISPLAY, INPUT, SECURITY, TOOLS, SHORTCUTS, KEYBOARD }
 
 /** Windows shortcuts sent from the shortcuts page (#256). */
 enum class ShortcutAction(val keysym: Int, val modifiers: Int) {

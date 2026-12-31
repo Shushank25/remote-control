@@ -276,6 +276,12 @@
     <string name="panel_page_security">Security</string>
     <string name="panel_page_tools">Tools</string>
     <string name="panel_page_shortcuts">Shortcuts</string>
+    <string name="panel_page_keyboard">Keyboard</string>
+    <string name="kb_tab_text">Text</string>
+    <string name="kb_tab_shortcuts">Shortcuts</string>
+    <string name="kb_tab_pc">PC keyboard</string>
+    <string name="kb_pc_hint">Tap keys to send them to the laptop.</string>
+    <string name="kb_space">Space</string>
     <string name="rail_shortcuts">Shortcuts</string>
     <string name="cd_rail_shortcuts">Open the Windows shortcuts</string>
     <string name="shortcut_copy">Copy</string>
