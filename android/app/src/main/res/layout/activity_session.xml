@@ -692,6 +692,15 @@
                         android:layout_height="wrap_content"
                         android:layout_marginTop="@dimen/space_2"
                         android:text="@string/panel_private_note" />
+
+                    <Button
+                        android:id="@+id/panelMuteButton"
+                        style="@style/ButtonSecondary"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="@dimen/space_4"
+                        android:text="@string/panel_mute_host"
+                        android:contentDescription="@string/cd_panel_mute_host" />
                 </LinearLayout>
 
                 <!-- Tools page -->

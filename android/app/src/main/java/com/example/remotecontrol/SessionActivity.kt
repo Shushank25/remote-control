@@ -1032,6 +1032,9 @@ class SessionActivity : Activity() {
         findViewById<Button>(R.id.panelFullscreenButton).setOnClickListener {
             setFullscreenOn(!fullscreenOn)
         }
+        findViewById<Button>(R.id.panelMuteButton).setOnClickListener {
+            sendMediaKey(KEY_MEDIA_MUTE)
+        }
         setupDisplayQuality()
         updateFullscreenLabel()
     }
