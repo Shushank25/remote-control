@@ -7,7 +7,24 @@ enum class SessionPill { CONNECTING, CONNECTED, RECONNECTING, OFFLINE }
 enum class SessionEvent { STARTED, CONNECTED, RETRY, STOPPED }
 
 /** Pages in the session panel. */
-enum class PanelPage { DISPLAY, INPUT, SECURITY, TOOLS }
+enum class PanelPage { DISPLAY, INPUT, SECURITY, TOOLS, SHORTCUTS }
+
+/** Windows shortcuts sent from the shortcuts page (#256). */
+enum class ShortcutAction(val keysym: Int, val modifiers: Int) {
+    COPY(KEY_C, MOD_CTRL),
+    PASTE(KEY_V, MOD_CTRL),
+    CUT(KEY_X, MOD_CTRL),
+    SELECT_ALL(KEY_A, MOD_CTRL),
+    UNDO(KEY_Z, MOD_CTRL),
+    SAVE(KEY_S, MOD_CTRL),
+    START(KEY_SUPER_L, 0),
+    DESKTOP(KEY_D, MOD_SUPER),
+    SWITCH_WINDOWS(KEY_TAB, MOD_ALT),
+    LOCK_SCREEN(KEY_L, MOD_SUPER),
+    CLOSE_WINDOW(KEY_F4, MOD_ALT),
+    SCREEN_SNIP(KEY_S, MOD_SUPER or MOD_SHIFT),
+    ESCAPE(KEY_ESCAPE, 0),
+}
 
 /** One key and the modifiers held around it. */
 data class KeyCombo(val keysym: Int, val modifiers: Int)

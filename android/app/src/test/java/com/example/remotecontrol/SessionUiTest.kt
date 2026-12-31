@@ -22,6 +22,18 @@ class SessionUiTest {
     }
 
     @Test
+    fun shortcutActionsUseTheRightCombos() {
+        assertEquals(13, ShortcutAction.values().size)
+        assertEquals(KeyCombo(KEY_C, MOD_CTRL), KeyCombo(ShortcutAction.COPY.keysym, ShortcutAction.COPY.modifiers))
+        assertEquals(KeyCombo(KEY_D, MOD_SUPER), KeyCombo(ShortcutAction.DESKTOP.keysym, ShortcutAction.DESKTOP.modifiers))
+        assertEquals(KeyCombo(KEY_TAB, MOD_ALT), KeyCombo(ShortcutAction.SWITCH_WINDOWS.keysym, ShortcutAction.SWITCH_WINDOWS.modifiers))
+        assertEquals(KeyCombo(KEY_L, MOD_SUPER), KeyCombo(ShortcutAction.LOCK_SCREEN.keysym, ShortcutAction.LOCK_SCREEN.modifiers))
+        assertEquals(KeyCombo(KEY_F4, MOD_ALT), KeyCombo(ShortcutAction.CLOSE_WINDOW.keysym, ShortcutAction.CLOSE_WINDOW.modifiers))
+        assertEquals(KeyCombo(KEY_S, MOD_SUPER or MOD_SHIFT), KeyCombo(ShortcutAction.SCREEN_SNIP.keysym, ShortcutAction.SCREEN_SNIP.modifiers))
+        assertEquals(KeyCombo(KEY_SUPER_L, 0), KeyCombo(ShortcutAction.START.keysym, ShortcutAction.START.modifiers))
+    }
+
+    @Test
     fun frameRateMapsToQualityPreset() {
         assertEquals(0, SessionUi.presetForFps(20))
         assertEquals(1, SessionUi.presetForFps(30))

@@ -137,7 +137,7 @@ The bottom panel (`controls`, `bg_panel_bottom`) has two rows:
   zoom in and quality.
 
 The right rail (`sideRail`) sits at the end edge and shows with the controls.
-It has `Panel`, `Keys`, `Desktop` (Win+D) and `Windows` (Alt+Tab).
+It has `Panel`, `Keys`, `Shortcuts`, `Desktop` (Win+D) and `Windows` (Alt+Tab).
 
 `Panel` opens the panel sheet (`panelSheet`, `bg_panel_sheet`) over a dim
 layer. Tap the dim layer, `Close` or system back to close it. The sheet has
@@ -147,6 +147,7 @@ four tabs and pages:
 - **Input:** the touch mode, a short gesture hint and `Middle click`.
 - **Security:** `Priv:on` or `Priv:off` and a short note.
 - **Tools:** `Get clip`, `Rotate code`, `Power` and `Report`.
+- **Shortcuts:** full-width `KeyButton` rows for Copy, Paste, Cut, Select all, Undo, Save, Start, Show desktop, Switch windows, Lock screen, Close window, Screen snip and Escape.
 
 The drag lock marker sits at the top center. The zoom percent is the only
 moving element on this screen (CountUp). The panel opens and closes without
