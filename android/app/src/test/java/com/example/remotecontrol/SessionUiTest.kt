@@ -22,6 +22,13 @@ class SessionUiTest {
     }
 
     @Test
+    fun lockOnLeaveNeedsToggleAndConnection() {
+        assertTrue(SessionUi.shouldLockOnLeave(true, true))
+        assertFalse(SessionUi.shouldLockOnLeave(false, true))
+        assertFalse(SessionUi.shouldLockOnLeave(true, false))
+    }
+
+    @Test
     fun shortcutActionsUseTheRightCombos() {
         assertEquals(13, ShortcutAction.values().size)
         assertEquals(KeyCombo(KEY_C, MOD_CTRL), KeyCombo(ShortcutAction.COPY.keysym, ShortcutAction.COPY.modifiers))
