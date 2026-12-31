@@ -1240,15 +1240,6 @@ class SessionActivity : Activity() {
         }
     }
 
-    private fun toggleKeyRow() {
-        keysShown = !keysShown
-        keyRow.visibility = if (keysShown) View.VISIBLE else View.GONE
-        val button = sideRail?.findViewById<Button>(R.id.railKeysButton) ?: return
-        button.setBackgroundResource(if (keysShown) R.drawable.bg_btn_primary else R.drawable.bg_btn_key)
-        button.setTextColor(getColor(if (keysShown) R.color.rc_on_accent else R.color.rc_text))
-        button.isSelected = keysShown
-    }
-
     private fun sendCombo(combo: KeyCombo) {
         if (!sessionStarted) return
         session.sendKey(combo.keysym, true, combo.modifiers)
