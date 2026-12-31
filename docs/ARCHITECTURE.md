@@ -141,9 +141,10 @@ Decode call alone: 1.96 ms median. Input RTT: 0.55 ms median. So on loopback the
   windows and asks for the next quality step with `T_QUALITY`: down when loss
   >= 8% or RTT >= 180 ms, up when loss <= 1% and RTT <= 80 ms, at most one
   step per 6 s.
-- **Idle-aware streaming:** the phone sends `T_IDLE(1)` after N seconds
-  without input (Android: 20 s). The host stops capture and encode; any input
-  or `T_IDLE(0)` resumes at once with an IDR.
+- **Idle info:** the phone sends `T_IDLE(1)` after N seconds without input
+  (Android: 20 s). Video keeps going on change: change detection stops frames
+  on a still screen, so a video or download still streams while the phone has
+  no input. Any input or `T_IDLE(0)` clears the idle flag.
 - **Change detection (adaptive frame rate):** the host encodes and sends a
   frame only when the screen differs from the last encoded frame. A still
   screen sends one frame, then only the grabs continue. A keyframe request or
@@ -163,7 +164,7 @@ Decode call alone: 1.96 ms median. Input RTT: 0.55 ms median. So on loopback the
 | Direct path blocked | Phone tries direct first (default 1.5 s), then falls back to the relay; the host logs `path: relay` |
 | Relay room missing | Relay sends an error; the phone keeps retrying the room while the direct path is tried first |
 | Still screen | Host compares each grabbed frame with the last encoded frame; an unchanged frame is not encoded or sent, and the phone keeps the last frame on screen (`frames_unchanged` counts it). A keyframe request or session change sends a frame at once |
-| Phone idle (no input for N s) | Phone sends `T_IDLE(1)`; host stops capture and encode. Input or `T_IDLE(0)` resumes at once with a keyframe |
+| Phone idle (no input for N s) | Phone sends `T_IDLE(1)`; host marks `client_idle` and keeps streaming only changes. Input or `T_IDLE(0)` clears the flag |
 | Link loss or high RTT | Phone's adaptive controller steps fps and bitrate down one at a time (2 s window, 6 s cooldown) and back up on recovery, using `T_QUALITY` |
 
 ## Not in this prototype
