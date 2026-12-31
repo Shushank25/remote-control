@@ -238,6 +238,13 @@
     <string name="label_room">Room</string>
     <string name="label_mac">MAC address (optional)</string>
     <string name="label_helper_port">Helper port</string>
+    <string name="help_host_id">Shown by the host when it starts. It identifies your laptop during pairing.</string>
+    <string name="help_laptop_name">A display name for this laptop in the saved list. It does not affect the connection.</string>
+    <string name="help_tailscale_address">Optional. The laptop Tailscale address, used to connect or wake it away from home.</string>
+    <string name="help_relay_address">Optional. Address of a relay server, for networks where a direct connection cannot reach the laptop.</string>
+    <string name="help_relay_room">Optional. The relay room shared by the phone and laptop. Leave blank to use the default room.</string>
+    <string name="help_mac_address">Used only for the optional LAN wake-up packet. Find laptop fills this in automatically.</string>
+    <string name="help_helper_port">Port of the wake helper on the laptop. The default is 47822.</string>
     <string name="action_show_advanced">Show advanced fields</string>
     <string name="action_hide_advanced">Hide advanced fields</string>
     <string name="main_hint">Start the host on the laptop, or scan its QR code</string>
