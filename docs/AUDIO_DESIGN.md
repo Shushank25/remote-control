@@ -1,6 +1,7 @@
 # Audio streaming design
 
-Status: design note. No code yet. Closes #137 when merged.
+Status: protocol packets and vectors are in place (#137). Host capture and
+Android playback are next.
 
 ## Goal
 

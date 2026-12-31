@@ -111,7 +111,7 @@ def test_host_negotiates_caps_with_new_phone():
         c = PhoneClient("127.0.0.1", h.address[1], h.code, h.host_id.hex())
         assert c.connect(3.0)
         # Phase 2c: the Python phone also advertises CAP_FEC.
-        expected_flags = CAP_FEEDBACK | CAP_REJECT_REASON | CAP_FEC | CAP_CAPTURE_SIZE
+        expected_flags = CAP_FEEDBACK | CAP_REJECT_REASON | CAP_AUDIO | CAP_FEC | CAP_CAPTURE_SIZE
         assert c.caps is not None and c.caps[0] == expected_flags
         assert h.session_caps == c.caps
         assert CODEC_H264 in c.caps[1]

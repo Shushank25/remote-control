@@ -112,7 +112,7 @@ Checked against the GitHub issues on 2026-12-31.
 - [ ] Phase 2: #258 auto-lock after session
 - [ ] Phase 2: #259 capture resolution list
 - [ ] Phase 2: #260 mute host button
-- [ ] Phase 3: audio (#137)
+- [ ] Phase 3: audio (#137) — protocol and vectors done
 - [ ] Phase 4: file transfer (#138)
 - [ ] Phase 5: input modes (#262) and external devices (#263)
 - [ ] Phase 6: quick launch (#264), saved-card state (#265), relay and PAKE

@@ -53,6 +53,7 @@ from .pairing import load_or_create_pairing, read_pairing, rotate_code
 from .power import POWER_LOCK, run_power
 from .private_mode import PrivateMode
 from .protocol import (
+    CAP_AUDIO,
     CAP_CAPTURE_SIZE,
     CAP_FEC,
     CAP_FEEDBACK,
@@ -122,7 +123,7 @@ from .stats import SampleSet
 
 # Capabilities the host supports. HELLO_ACK carries the ones both sides
 # share, so an old phone (no capability block) gets the short 7-byte ack.
-HOST_CAPS_FLAGS = CAP_FEEDBACK | CAP_REJECT_REASON | CAP_FEC | CAP_CAPTURE_SIZE
+HOST_CAPS_FLAGS = CAP_FEEDBACK | CAP_REJECT_REASON | CAP_AUDIO | CAP_FEC | CAP_CAPTURE_SIZE
 
 # Rate control (Phase 2): forced keyframes are at least this far apart, so a
 # flood of keyframe requests cannot force a keyframe on every frame.
