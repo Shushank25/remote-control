@@ -45,6 +45,8 @@ T_POWER = 0x26  # phone -> host: <u8 action> lock/sign out/sleep/restart
 T_POWER_RESULT = 0x27  # host -> phone: <u8 action, u8 status>
 T_MONITORS = 0x24  # phone -> host: empty = ask list, <u8 index> = pick monitor
 T_MONITORS_RESULT = 0x25  # host -> phone: <u8 current, u8 count, count x (u16 w, u16 h, u8 flags)>
+T_CAPTURE_SIZE = 0x2B  # phone -> host: <u16 width, u16 height> (0, 0 = native)
+T_CAPTURE_SIZE_RESULT = 0x2C  # host -> phone: <u16 width, u16 height, u8 status>
 T_IDLE = 0x1B  # phone -> host: <u8 idle> (1 = no input, 0 = input is back)
 T_PRIVATE = 0x1C  # phone <-> host: <u8 on> private mode state
 T_CLIPBOARD_SET = 0x1D  # phone -> host: UTF-8 clipboard text (max 8192 bytes)
@@ -151,6 +153,38 @@ def unpack_monitors_result(payload: bytes):
     return current, monitors
 
 
+# Capture resolution (#259). 0, 0 asks for the native monitor size.
+CAPTURE_SIZE_FMT = "<HH"
+CAPTURE_SIZE_RESULT_FMT = "<HHB"
+CAPTURE_SIZE_OK = 0
+CAPTURE_SIZE_NOT_SUPPORTED = 1
+CAPTURE_SIZE_BAD = 2
+
+
+def pack_capture_size(width: int, height: int) -> bytes:
+    """T_CAPTURE_SIZE payload: requested width and height in pixels."""
+    return struct.pack(CAPTURE_SIZE_FMT, width, height)
+
+
+def unpack_capture_size(payload: bytes):
+    """Return (width, height) from T_CAPTURE_SIZE."""
+    if len(payload) != 4:
+        raise ProtocolError("bad capture size payload size")
+    return struct.unpack(CAPTURE_SIZE_FMT, payload)
+
+
+def pack_capture_size_result(width: int, height: int, status: int) -> bytes:
+    """T_CAPTURE_SIZE_RESULT payload: current size and status."""
+    return struct.pack(CAPTURE_SIZE_RESULT_FMT, width, height, status)
+
+
+def unpack_capture_size_result(payload: bytes):
+    """Return (width, height, status) from T_CAPTURE_SIZE_RESULT."""
+    if len(payload) != 5:
+        raise ProtocolError("bad capture size result payload size")
+    return struct.unpack(CAPTURE_SIZE_RESULT_FMT, payload)
+
+
 # Wake payloads
 WAKE_FMT = "<Q16s"
 WAKE_ACK_FMT = "<16sBB"
@@ -183,6 +217,7 @@ CAP_REJECT_REASON = 0x02
 CAP_AUDIO = 0x04
 CAP_FILE_TRANSFER = 0x08
 CAP_FEC = 0x10
+CAP_CAPTURE_SIZE = 0x40
 
 # Codec ids, in the order of the codec list in the capability block.
 CODEC_H264 = 1

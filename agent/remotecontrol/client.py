@@ -25,6 +25,7 @@ from .encoder import H264Decoder
 from .inputs import InputEvent, encode_input
 from .net import open_udp, resolve_host
 from .protocol import (
+    CAP_CAPTURE_SIZE,
     CAP_FEC,
     CAP_FEEDBACK,
     CAP_REJECT_REASON,
@@ -32,6 +33,8 @@ from .protocol import (
     CODEC_HEVC,
     DEFAULT_MTU,
     HEADER_SIZE,
+    T_CAPTURE_SIZE,
+    T_CAPTURE_SIZE_RESULT,
     T_CLIPBOARD_DATA,
     T_CLIPBOARD_GET,
     T_CLIPBOARD_SET,
@@ -58,12 +61,14 @@ from .protocol import (
     ProtocolError,
     SecureChannel,
     encode_clipboard_text,
+    pack_capture_size,
     pack_hello,
     pack_idle,
     pack_power,
     pack_stats,
     parse_reject_reason,
     pick_codec,
+    unpack_capture_size_result,
     unpack_clipboard_data,
     unpack_header,
     unpack_hello_ack,
@@ -76,7 +81,7 @@ from .stats import SessionStats
 # Capabilities the reference phone advertises in HELLO.
 # CAP_FEC: the phone can rebuild one lost video fragment from the host's
 # repeat and parity datagrams (#135).
-CLIENT_CAPS_FLAGS = CAP_FEEDBACK | CAP_REJECT_REASON | CAP_FEC
+CLIENT_CAPS_FLAGS = CAP_FEEDBACK | CAP_REJECT_REASON | CAP_FEC | CAP_CAPTURE_SIZE
 # The Python phone can decode HEVC too. Phones that cannot (Android today)
 # send H.264 only and the host keeps H.264 for them.
 CLIENT_CODECS = (CODEC_H264, CODEC_HEVC)
@@ -192,6 +197,8 @@ class PhoneClient:
         self.power_results: List[tuple] = []
         # Monitor list (#64): (current, [(width, height, primary), ...]).
         self.monitors = None
+        # Capture size reply (#259): (width, height, status).
+        self.capture_size = None
         self._run_start = 0.0
         self._run_frames = 0
 
@@ -396,6 +403,13 @@ class PhoneClient:
         self.monitors = None
         self.sock.sendto(self.c2h.seal(T_MONITORS, bytes([index & 0xFF])), self.host_addr)
 
+    def request_capture_size(self, width: int, height: int) -> None:
+        """Ask for a capture size; 0, 0 means native. Reply in capture_size."""
+        self.capture_size = None
+        self.sock.sendto(
+            self.c2h.seal(T_CAPTURE_SIZE, pack_capture_size(width, height)), self.host_addr
+        )
+
     def send_clipboard(self, text: str) -> int:
         """Put text on the laptop clipboard. Returns bytes sent (<= 8192)."""
         payload = encode_clipboard_text(text)
@@ -525,6 +539,11 @@ class PhoneClient:
             elif t == T_MONITORS_RESULT:
                 try:
                     self.monitors = unpack_monitors_result(payload)
+                except ProtocolError:
+                    pass
+            elif t == T_CAPTURE_SIZE_RESULT:
+                try:
+                    self.capture_size = unpack_capture_size_result(payload)
                 except ProtocolError:
                     pass
             elif t == T_CLIPBOARD_DATA:

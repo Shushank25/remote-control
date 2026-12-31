@@ -65,6 +65,8 @@ Receiver replay protection: a 4096-packet sliding window rejects duplicate and o
 | 0x25 | MONITORS_RESULT | host -> phone | `<u8 current, u8 count, count x (u16 width, u16 height, u8 flags)>` |
 | 0x26 | POWER | phone -> host | `<u8 action>`: 1 lock, 2 sign out, 3 sleep, 4 restart |
 | 0x27 | POWER_RESULT | host -> phone | `<u8 action, u8 status>`: 0 ok, 1 not supported, 2 failed |
+| 0x2B | CAPTURE_SIZE | phone -> host | `<u16 width, u16 height>`: 0, 0 = native size |
+| 0x2C | CAPTURE_SIZE_RESULT | host -> phone | `<u16 width, u16 height, u8 status>`: 0 ok, 1 not supported, 2 bad |
 
 ### Monitors (#64)
 
@@ -87,6 +89,18 @@ monitor, and answers with `MONITORS_RESULT` (same list, new `current`) and a
 keyframe at the new size. A bad index leaves the current monitor in place and
 the reply has the old `current`. The phone reconfigures its decoder for the
 width and height of the keyframe.
+
+### Capture resolution (#259)
+
+The capability `CAP_CAPTURE_SIZE` (`0x40`) gates this feature. The host lists it
+in `HELLO_ACK` only when the phone lists it in `HELLO`.
+
+The phone sends `CAPTURE_SIZE` with an even width and height. The host accepts
+320..3840 by 180..2160, or `0, 0` for the native size of the shared monitor.
+It rebuilds capture, encoder and pointer mapping, sends a keyframe, then answers
+`CAPTURE_SIZE_RESULT` with the new size and status 0. A bad size leaves the
+stream unchanged and answers status 2 with the current size. An old host answers
+status 1. The phone rebuilds its decoder when the size changes.
 
 ### Power actions (#50)
 

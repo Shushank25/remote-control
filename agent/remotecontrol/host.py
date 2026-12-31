@@ -15,7 +15,13 @@ from typing import Optional
 import numpy as np
 
 from .beacon import BEACON_PORT, format_beacon, lan_mac
-from .capture import CaptureSource, capture_fps_timer, create_capture, list_monitors
+from .capture import (
+    CaptureSource,
+    capture_fps_timer,
+    create_capture,
+    list_monitors,
+    scale_capture,
+)
 from .clipboard import ClipboardError, create_clipboard
 from .crypto import (
     DIR_C2H,
@@ -47,9 +53,13 @@ from .pairing import load_or_create_pairing, read_pairing, rotate_code
 from .power import POWER_LOCK, run_power
 from .private_mode import PrivateMode
 from .protocol import (
+    CAP_CAPTURE_SIZE,
     CAP_FEC,
     CAP_FEEDBACK,
     CAP_REJECT_REASON,
+    CAPTURE_SIZE_BAD,
+    CAPTURE_SIZE_NOT_SUPPORTED,
+    CAPTURE_SIZE_OK,
     CLIPBOARD_STATUS_ERROR,
     CLIPBOARD_STATUS_OK,
     CODEC_H264,
@@ -59,6 +69,8 @@ from .protocol import (
     REJECT_BAD_CODE,
     STATS_BITRATE_MAX,
     STATS_BITRATE_MIN,
+    T_CAPTURE_SIZE,
+    T_CAPTURE_SIZE_RESULT,
     T_CLIPBOARD_DATA,
     T_CLIPBOARD_GET,
     T_CLIPBOARD_SET,
@@ -87,6 +99,7 @@ from .protocol import (
     SecureChannel,
     fragment_frame,
     negotiate_caps,
+    pack_capture_size_result,
     pack_clipboard_data,
     pack_header,
     pack_hello_ack,
@@ -97,6 +110,7 @@ from .protocol import (
     parse_hello,
     pick_codec,
     truncate_utf8,
+    unpack_capture_size,
     unpack_header,
     unpack_idle,
     unpack_power,
@@ -107,7 +121,7 @@ from .relay import encode_control, parse_control
 
 # Capabilities the host supports. HELLO_ACK carries the ones both sides
 # share, so an old phone (no capability block) gets the short 7-byte ack.
-HOST_CAPS_FLAGS = CAP_FEEDBACK | CAP_REJECT_REASON | CAP_FEC
+HOST_CAPS_FLAGS = CAP_FEEDBACK | CAP_REJECT_REASON | CAP_FEC | CAP_CAPTURE_SIZE
 
 # Rate control (Phase 2): forced keyframes are at least this far apart, so a
 # flood of keyframe requests cannot force a keyframe on every frame.
@@ -299,6 +313,8 @@ class Host:
         # Shared monitor (#64): picked from the phone or by --monitor.
         self._monitor = self.cfg.monitor
         self._pending_monitor: Optional[int] = None
+        # Capture resolution (#259): None until the phone asks for a size.
+        self._pending_capture_size: Optional[tuple] = None
         self._last_frame_at = 0.0
         self.injector: Injector = create_injector(
             self.cfg.injector, self.width, self.height, self.capture.left, self.capture.top
@@ -835,6 +851,23 @@ class Host:
                 # Picked by the phone: the video thread switches the capture
                 # and answers with the new list.
                 self._pending_monitor = payload[0]
+        elif t == T_CAPTURE_SIZE:
+            # Phone picked a capture size (#259). The video thread applies it.
+            if self.session_caps is None or not (self.session_caps[0] & CAP_CAPTURE_SIZE):
+                self._send_control(
+                    T_CAPTURE_SIZE_RESULT,
+                    pack_capture_size_result(self.width, self.height, CAPTURE_SIZE_NOT_SUPPORTED),
+                )
+            else:
+                try:
+                    width, height = unpack_capture_size(payload)
+                except ProtocolError:
+                    self._send_control(
+                        T_CAPTURE_SIZE_RESULT,
+                        pack_capture_size_result(self.width, self.height, CAPTURE_SIZE_BAD),
+                    )
+                else:
+                    self._pending_capture_size = (width, height)
         # Unknown types are ignored.
 
     def _on_feedback(self, payload: bytes) -> None:
@@ -1125,6 +1158,10 @@ class Host:
                 # Clear first so a pick made during the switch is not lost.
                 self._pending_monitor = None
                 self._apply_monitor(pending_monitor)
+            pending_size = self._pending_capture_size
+            if pending_size is not None:
+                self._pending_capture_size = None
+                self._apply_capture_size(*pending_size)
             if self._quality_fps < self.cfg.fps:
                 now = time.monotonic()
                 if now - self._last_frame_at < 1.0 / self._quality_fps - 0.003:
@@ -1291,6 +1328,72 @@ class Host:
                 flush=True,
             )
         self._send_monitors_result()
+
+    def _apply_capture_size(self, width: int, height: int) -> None:
+        """Change the shared capture size. 0, 0 means the native size."""
+        if (width == 0 and height == 0):
+            want_w, want_h = None, None
+        elif (width % 2 or height % 2 or not (320 <= width <= 3840)
+              or not (180 <= height <= 2160)):
+            self._send_control(
+                T_CAPTURE_SIZE_RESULT,
+                pack_capture_size_result(self.width, self.height, CAPTURE_SIZE_BAD),
+            )
+            return
+        else:
+            want_w, want_h = width, height
+        try:
+            base_cap = create_capture(
+                self.cfg.capture, self.cfg.width, self.cfg.height, self._monitor
+            )
+            if want_w is None:
+                want_w, want_h = base_cap.width, base_cap.height
+            new_cap = scale_capture(base_cap, want_w, want_h)
+        except Exception as exc:
+            if self.cfg.verbose:
+                print(f"[host] capture size change failed: {exc!r}", flush=True)
+            self._send_control(
+                T_CAPTURE_SIZE_RESULT,
+                pack_capture_size_result(self.width, self.height, CAPTURE_SIZE_BAD),
+            )
+            return
+        old_cap, old_enc, old_inj = self.capture, self.encoder, self.injector
+        try:
+            new_enc = H264Encoder(
+                new_cap.width, new_cap.height, self.cfg.fps, self._bitrate,
+                encoder=old_enc.name,
+            )
+            new_inj = create_injector(
+                self.cfg.injector, new_cap.width, new_cap.height,
+                new_cap.left, new_cap.top,
+            )
+        except Exception as exc:
+            new_cap.close()
+            if self.cfg.verbose:
+                print(f"[host] capture size change failed: {exc!r}", flush=True)
+            self._send_control(
+                T_CAPTURE_SIZE_RESULT,
+                pack_capture_size_result(self.width, self.height, CAPTURE_SIZE_BAD),
+            )
+            return
+        with self._pipeline_lock:
+            self.capture, self.encoder = new_cap, new_enc
+            self.width, self.height = new_cap.width, new_cap.height
+            self._last_frame = None
+            self._drain_capture_q()
+        with self._injector_lock:
+            self.injector = new_inj
+            old_inj.close()
+        old_enc.close()
+        old_cap.close()
+        with self._keyframe_lock:
+            self._keyframe_wanted = True
+        if self.cfg.verbose:
+            print(f"[host] capture size set: {self.width}x{self.height}", flush=True)
+        self._send_control(
+            T_CAPTURE_SIZE_RESULT,
+            pack_capture_size_result(self.width, self.height, CAPTURE_SIZE_OK),
+        )
 
     def stats_snapshot(self) -> dict:
         with self.stats_lock:

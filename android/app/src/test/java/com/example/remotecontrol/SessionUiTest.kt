@@ -101,4 +101,16 @@ class SessionUiTest {
         assertFalse(gate.waitingKey)
         assertTrue(gate.shouldSubmit(false))
     }
+
+    @Test
+    fun captureSizePackAndResultRoundTrip() {
+        assertEquals(4, packCaptureSize(1920, 0).size)
+        assertEquals(4, packCaptureSize(1280, 720).size)
+        val result = byteArrayOf(0x00, 0x05, 0xD0.toByte(), 0x02, 0x00)
+        val (w, h, status) = unpackCaptureSizeResult(result)
+        assertEquals(1280, w)
+        assertEquals(720, h)
+        assertEquals(CAPTURE_SIZE_OK, status)
+        assertEquals(CAPTURE_SIZE_NOT_SUPPORTED, unpackCaptureSizeResult(byteArrayOf(0, 0, 0, 0, 1)).third)
+    }
 }
