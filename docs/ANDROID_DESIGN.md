@@ -149,7 +149,13 @@ moving element on this screen (CountUp).
   (camera or permission) is danger red, and the message gives the cause.
 - Center: `QrFrameView`, 230 dp square, with four white corner brackets and
   a slow accent scan line. The line stops when the phone has animations off.
-- Bottom: a short footer note and the `Cancel` button (`ButtonSecondary`).
+- Bottom: a short footer note, then a row of two `ButtonSecondary` buttons
+  that take equal width: the Torch button (`qrTorch`) and the `Cancel`
+  button. The Torch button reads `Torch on`. It is disabled until the
+  camera preview is ready. When the flash is on, the text reads `Torch off`.
+  A phone with no flash shows `No flash`, and the button stays disabled.
+  The torch goes off when the user leaves the screen and when a scan
+  succeeds.
 
 A QR code that is not a pairing code is a normal message: the scan goes on.
 
