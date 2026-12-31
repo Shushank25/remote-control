@@ -75,7 +75,7 @@ object UiMotion {
     fun attachGlare(view: View, radiusDp: Float = 10f) {
         if (!motionOn(view.context)) return
         val density = view.resources.displayMetrics.density
-        val glare = GlareDrawable(radiusDp * density)
+        val glare = GlareDrawable(radiusDp * density, view.context.getColor(R.color.rc_glare))
         view.addOnLayoutChangeListener { _, l, t, r, b, _, _, _, _ ->
             glare.setBounds(0, 0, r - l, b - t)
         }
@@ -102,7 +102,7 @@ object UiMotion {
             fillColor = ctx.getColor(if (selected) R.color.rc_surface_high else R.color.rc_surface),
             strokeColor = ctx.getColor(if (selected) R.color.rc_accent else R.color.rc_line),
             strokeWidth = density,
-            spotColor = 0x404C8DFF,
+            spotColor = ctx.getColor(R.color.rc_accent_spot),
         )
         view.background = d
         view.setOnTouchListener { v, e ->
@@ -138,8 +138,8 @@ class ShinyTextView @JvmOverloads constructor(
     attrs: AttributeSet? = null,
     defStyleAttr: Int = android.R.attr.textViewStyle,
 ) : TextView(context, attrs, defStyleAttr) {
-    private val baseColor = Color.parseColor("#F2F4F7")
-    private val shineColor = Color.parseColor("#9CC2FF")
+    private val baseColor = context.getColor(R.color.rc_text)
+    private val shineColor = context.getColor(R.color.rc_accent_shine)
     private var position = 0f
     private var shader: LinearGradient? = null
     private val matrix = Matrix()
@@ -247,7 +247,7 @@ class SpotlightDrawable(
 }
 
 /** Drawable overlay that draws the diagonal light band for the glare sweep. */
-private class GlareDrawable(private val corner: Float) : Drawable() {
+private class GlareDrawable(private val corner: Float, private val glareColor: Int) : Drawable() {
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val clip = Path()
     private val rect = RectF()
@@ -275,7 +275,7 @@ private class GlareDrawable(private val corner: Float) : Drawable() {
         val x = -band + (w + band) * progress
         paint.shader = LinearGradient(
             x, 0f, x + band, 0f,
-            intArrayOf(Color.TRANSPARENT, 0x4DFFFFFF, Color.TRANSPARENT),
+            intArrayOf(Color.TRANSPARENT, glareColor, Color.TRANSPARENT),
             null,
             Shader.TileMode.CLAMP,
         )

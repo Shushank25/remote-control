@@ -3,6 +3,7 @@
 ## 0.9.0 — unreleased
 
 ### Added
+- **Android design guide follow-up:** a bad input field on the main screen now gets a 1.5 dp danger red border (`bg_input_error`). The border goes back to the plain input style when the user edits the field or sends the form again. All remaining hex colors in `UiMotion.kt` and the button drawables moved into `res/values/colors.xml` (`rc_accent_press`, `rc_accent_spot`, `rc_accent_shine`, `rc_ripple`, `rc_glare`). `docs/ANDROID_DESIGN.md` lists the new tokens and the error drawable.
 - **Advanced field help text (#201):** each field in the collapsed Advanced section on the Android main screen now has a short explanation under it, as a string resource.
 - **Torch button on the QR scan screen (#119):** `QrScanActivity` now has a Torch button in the bottom row. It turns the camera flash on and off through `FLASH_MODE_TORCH` in the preview request. It stays disabled until the camera preview is ready, and reads **No flash** when the phone has no flash. The torch turns off in `onPause` and when the scan succeeds. The square viewfinder frame from #178 marks where to put the QR code.
 - **Ruff linting in CI (#197):** new `agent/pyproject.toml` with project metadata, pytest settings and Ruff config (E, F, I), plus `agent/requirements-dev.txt`; the Python CI job now runs `ruff check agent`. Unused imports and import order are fixed; long lines (E501) and ambiguous short names (E741) are ignored with reasons in the config. No runtime behaviour changes.
