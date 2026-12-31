@@ -12,6 +12,8 @@ from collections import deque
 from dataclasses import dataclass
 from typing import Optional
 
+import numpy as np
+
 from .beacon import BEACON_PORT, format_beacon, lan_mac
 from .capture import CaptureSource, capture_fps_timer, create_capture, list_monitors
 from .clipboard import ClipboardError, create_clipboard
@@ -124,6 +126,15 @@ def keyframe_allowed(now: float, last_key_at: float, cooldown: float = KEYFRAME_
     if last_key_at <= 0:
         return True
     return now - last_key_at >= cooldown
+
+
+def frames_differ(prev, cur) -> bool:
+    """True when cur is a different picture from prev (None counts as different)."""
+    if prev is None:
+        return True
+    if prev.shape != cur.shape or prev.dtype != cur.dtype:
+        return True
+    return not np.array_equal(prev, cur)
 HOST_CODECS = (CODEC_H264, CODEC_HEVC)
 
 
@@ -281,6 +292,10 @@ class Host:
         self._last_encode_ns = 0
         self._last_key_at = 0.0
         self.frames_skipped = 0
+        # Change detection: the last frame that was encoded, kept to compare
+        # the next grabbed frame against it. None means the next frame is new.
+        self._last_frame = None
+        self.frames_unchanged = 0
         # Shared monitor (#64): picked from the phone or by --monitor.
         self._monitor = self.cfg.monitor
         self._pending_monitor: Optional[int] = None
@@ -486,6 +501,7 @@ class Host:
             self._connected_at = None
             self.path = None
             self._idle = False
+        self._last_frame = None
         with self._keyframe_lock:
             self._keyframe_wanted = True
         # A disconnect turns private mode off: the screen and sound come back.
@@ -1122,11 +1138,19 @@ class Host:
 
             with self._keyframe_lock:
                 want_key = self._keyframe_wanted
-            if want_key and keyframe_allowed(time.monotonic(), self._last_key_at):
+            force_key = want_key and keyframe_allowed(time.monotonic(), self._last_key_at)
+            if not force_key and not frames_differ(self._last_frame, frame):
+                # Change detection: the screen did not change. Do not encode
+                # or send. The phone keeps the last decoded frame on screen.
+                with self.stats_lock:
+                    self.frames_unchanged += 1
+                continue
+            if force_key:
                 with self._keyframe_lock:
                     self._keyframe_wanted = False
                 self._last_key_at = time.monotonic()
                 self.encoder.force_keyframe()
+            self._last_frame = frame.copy()
 
             enc_t0 = time.monotonic_ns()
             packets = self.encoder.encode(frame)
@@ -1179,6 +1203,7 @@ class Host:
                 return False
             self.encoder = new
             old.close()
+        self._last_frame = None
         with self._keyframe_lock:
             self._keyframe_wanted = True
         return True
@@ -1199,6 +1224,7 @@ class Host:
                 if self.cfg.verbose:
                     print(f"[host] quality change failed: {exc!r}. "
                           "The old quality stays; try the change again.", flush=True)
+        self._last_frame = None
         with self._keyframe_lock:
             self._keyframe_wanted = True
         if self.cfg.verbose:
@@ -1248,6 +1274,7 @@ class Host:
             self.capture, self.encoder = new_cap, new_enc
             self.width, self.height = new_cap.width, new_cap.height
             self._monitor = index
+            self._last_frame = None
             self._drain_capture_q()
         # Swap and close the old injector under the lock, so the input
         # thread cannot call apply() on it after close().
@@ -1277,6 +1304,7 @@ class Host:
                 "avg_capture_ms": round(self.capture_ms_total / fs, 3) if fs else 0.0,
                 "keyframes_sent": self.keyframes_sent,
                 "frames_skipped": self.frames_skipped,
+                "frames_unchanged": self.frames_unchanged,
                 "paused": self._paused,
                 "inputs_applied": self.inputs_applied,
                 "inputs_duplicate": self.inputs_duplicate,
