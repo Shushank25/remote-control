@@ -78,6 +78,25 @@ def test_close_button_hides_to_tray_and_close_destroys():
         h.stop()
 
 
+def test_window_build_failure_writes_host_log(tmp_path, monkeypatch, capsys):
+    import sys
+
+    from remotecontrol.window import HostWindow
+
+    monkeypatch.setenv("RC_PAIRING_FILE", str(tmp_path / "pairing.json"))
+    monkeypatch.setitem(sys.modules, "webview", None)
+    h = _host()
+    try:
+        w = HostWindow(h)
+        assert w.build() is False
+    finally:
+        h.stop()
+    out = capsys.readouterr().out
+    assert "[host] window not available:" in out
+    log = (tmp_path / "host.log").read_text("utf-8")
+    assert "[host] window not available:" in log
+
+
 def test_format_code_groups_by_three():
     assert format_code("482917") == "482 917"
     assert format_code("12345") == "12345"

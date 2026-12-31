@@ -39,6 +39,7 @@
 
 ### Fixed
 
+- **Window failure line in host.log (#247):** when the desktop host window cannot start, the reason (`[host] window not available: ...`, `window not created` or `window failed`) now goes to `host.log` as well as the terminal, so a hidden start keeps it. The stdout log tee does not write the line twice. New test in `test_window.py`.
 - **Merge cleanup:** removed leftover duplicates from the `origin/main` merge: the unused `validCodeAndHost()` in `MainActivity.kt`, the extra `frameGate.onGap()` before `recoverDecoder()` in `RemoteSession.kt`, duplicate `MainForm` code-length and host-id rules (they now call `isValidCode`, `isValidHostId` and `parsePort`), a second doc comment over `FormError`, and a repeated #191 CHANGELOG entry.
 - **Android decoder waits for a keyframe after a frame gap:** `SessionUi.FrameGate`
   in `SessionUi.kt` holds the same rule as the Python decoder. After a frame
