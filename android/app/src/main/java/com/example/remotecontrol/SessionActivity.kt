@@ -166,7 +166,10 @@ class SessionActivity : Activity() {
         override fun onAvailable(network: Network) {
             // Wi-Fi <-> mobile data <-> VPN change: the old socket is dead.
             mainHandler.post {
-                if (!destroyed && sessionStarted && !pairingRejected) {
+                // Only a live session is moved to the new network. At start the
+                // callback fires at once, while the first handshake is running;
+                // that retry would cancel the good session that follows (#258).
+                if (!destroyed && sessionStarted && !pairingRejected && connected) {
                     reconnectAttempt = 0
                     reconnectNow()
                 }
@@ -733,6 +736,10 @@ class SessionActivity : Activity() {
                 if (destroyed) return@post
                 connected = true
                 reconnectAttempt = 0
+                // A timeout from an earlier attempt may have queued a retry.
+                // This session is live now, so drop that stale retry.
+                reconnectScheduled = false
+                mainHandler.removeCallbacks(reconnectRunnable)
                 if (width > 0 && height > 0) {
                     videoW = width
                     videoH = height

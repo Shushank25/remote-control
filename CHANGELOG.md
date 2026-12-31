@@ -3,6 +3,7 @@
 ## 0.9.0 — unreleased
 
 ### Added
+- **Lock on leave live check fixes (#258):** the Android app now sends the final `POWER` lock packet on a short worker thread and waits for it before closing the socket. `onDestroy` runs on the main thread, where Android blocks UDP sends (`NetworkOnMainThreadException`). A successful connect now cancels a stale reconnect retry, and the network callback reconnects only a live session. This stops a first-handshake retry from cancelling a connected session.
 - **Capture resolution list (#259):** the Display page has a `Resolution` row with `Native`, `1080p` and `720p`. The phone sends `CAPTURE_SIZE`, gated by the new `CAP_CAPTURE_SIZE` (`0x40`) capability. The host rebuilds capture, encoder and pointer mapping, sends a keyframe, and answers `CAPTURE_SIZE_RESULT` with the new size and a status. Bad sizes and old hosts are rejected without a stream change. No new Android library.
 - **Lock on leave (#258):** new `host --lock-on-disconnect` flag locks the laptop when the phone closes the session. The Android Security page now has a `Lock on leave: On/Off` toggle. When it is on, the app asks the laptop to lock as the session ends. No wire change; it uses the existing `POWER` lock action. The lock packet is sent before the session closes, after the input thread stops, with no fixed sleep.
 - **Android mute host button (#260):** the Security page has a `Mute host` button. It sends the existing media mute key, so no wire change is needed.

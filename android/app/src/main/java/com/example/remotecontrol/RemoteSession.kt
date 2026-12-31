@@ -318,9 +318,19 @@ class RemoteSession(
             }
         }
         if (!keysReady) return
+        // onDestroy runs on the main thread, where Android blocks UDP sends
+        // (NetworkOnMainThreadException). Send on a short worker and wait for
+        // it, so the packet leaves before stop() closes the socket (#258).
+        val sender = Thread({
+            try {
+                sendRaw(c2h.seal(T_POWER, packPower(action)))
+            } catch (_: Exception) {
+            }
+        }, "rc-power-close")
+        sender.start()
         try {
-            sendRaw(c2h.seal(T_POWER, packPower(action)))
-        } catch (_: Exception) {
+            sender.join(400)
+        } catch (_: InterruptedException) {
         }
     }
 
