@@ -534,7 +534,7 @@ class RemoteSession(
                     return
                 }
             }
-            decoder = H264Decoder(surface, screenWidth, screenHeight, videoCodec)
+            decoder = H264Decoder(surface, screenWidth, screenHeight, videoCodec, screenFps)
             lastVideoNs = System.nanoTime()
             lastInputNs = System.nanoTime()
             idle = false
@@ -766,7 +766,7 @@ class RemoteSession(
         } catch (_: Exception) {
         }
         decoder = try {
-            H264Decoder(surface, screenWidth, screenHeight, videoCodec)
+            H264Decoder(surface, screenWidth, screenHeight, videoCodec, screenFps)
         } catch (_: Exception) {
             null
         }
