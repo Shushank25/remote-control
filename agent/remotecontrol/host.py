@@ -128,6 +128,16 @@ HOST_CAPS_FLAGS = CAP_FEEDBACK | CAP_REJECT_REASON | CAP_FEC | CAP_CAPTURE_SIZE
 # flood of keyframe requests cannot force a keyframe on every frame.
 KEYFRAME_COOLDOWN_S = 0.25
 
+# Rate control: follow the phone's bitrate request when it differs by this
+# much (6 %). A bitrate change now edits the open encoder, so small steps
+# are cheap.
+BITRATE_STEP_MIN = 0.06
+# Queue delay (jitter) above this, with no request from the phone, lowers the
+# bitrate by one small step (25 % max). It clears after the delay is low.
+BITRATE_STEP_MAX = 0.25
+DELAY_HIGH_MS = 40.0
+DELAY_LOW_MS = 20.0
+
 
 def should_skip_frame(encode_ns: int, fps: int) -> bool:
     """True when the last encode took longer than one frame period."""
@@ -338,6 +348,7 @@ class Host:
         self._pending_quality: Optional[tuple] = None
         # Phone rate request from T_STATS, applied by the video thread.
         self._pending_bitrate: Optional[int] = None
+        self._delay_lowered = False
         # Rate control (Phase 2): last encode time, last forced keyframe time
         # and the count of frames dropped because the encoder was too slow.
         self._last_encode_ns = 0
@@ -924,10 +935,21 @@ class Host:
                 "rtt_ms": rtt_us / 1000.0,
                 "requested_bitrate": want,
             }
-        if want > 0 and abs(want - self._bitrate) * 10 >= self._bitrate:
-            # Follow the phone's request only when it differs by 10 % or more,
-            # so the encoder is not rebuilt on every feedback packet.
-            self._pending_bitrate = want
+        jitter_ms = jitter_us / 1000.0
+        delay_high = jitter_ms >= DELAY_HIGH_MS
+        if want > 0:
+            if abs(want - self._bitrate) >= self._bitrate * BITRATE_STEP_MIN:
+                # Small steps are cheap now, so follow 6 % changes.
+                self._pending_bitrate = want
+        elif delay_high and not self._delay_lowered:
+            # No request from the phone, but the queue delay is high: lower
+            # the bitrate by one small step (25 % max) until the delay drops.
+            step = max(1, int(self._bitrate * BITRATE_STEP_MAX))
+            self._pending_bitrate = max(STATS_BITRATE_MIN, self._bitrate - step)
+        if jitter_ms <= DELAY_LOW_MS:
+            self._delay_lowered = False
+        elif delay_high:
+            self._delay_lowered = True
 
     # -- input injection ---------------------------------------------------
     def _input_loop(self) -> None:
