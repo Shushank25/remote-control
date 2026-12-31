@@ -3,6 +3,9 @@ package com.example.remotecontrol
 /** Connection state shown in the session top bar. */
 enum class SessionPill { CONNECTING, CONNECTED, RECONNECTING, OFFLINE }
 
+/** Sound switch state shown in the session panel (#137). */
+enum class AudioPanelState { OFF, ON, UNAVAILABLE }
+
 /** Session events that change the top bar pill. */
 enum class SessionEvent { STARTED, CONNECTED, RETRY, STOPPED }
 
@@ -56,6 +59,13 @@ object SessionUi {
     /** Power action to send before close, or null when no lock is wanted. */
     fun lockActionOnClose(enabled: Boolean, connected: Boolean): Int? =
         if (shouldLockOnLeave(enabled, connected)) POWER_LOCK else null
+
+    /** Sound switch state from the host AUDIO_STATE byte (#137). */
+    fun audioPanelState(state: Int): AudioPanelState = when (state) {
+        AUDIO_STATE_ON -> AudioPanelState.ON
+        AUDIO_STATE_UNAVAILABLE -> AudioPanelState.UNAVAILABLE
+        else -> AudioPanelState.OFF
+    }
 
     /** Quality preset index for a frame rate: 20 -> Low, 30 -> Med, 60 -> High, else -1. */
     fun presetForFps(fps: Int): Int = when (fps) {

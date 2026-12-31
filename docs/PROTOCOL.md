@@ -96,8 +96,9 @@ width and height of the keyframe.
 ### Audio (#137)
 
 The capability `CAP_AUDIO` (`0x04`) gates audio. The host lists it in `HELLO_ACK`
-only when the phone lists it in `HELLO`. Audio is off by default: the phone
-asks first with `AUDIO_STATE(1)` and `AUDIO_CONFIG`.
+only when the phone lists it in `HELLO`. The phone lists it only when it has a
+platform Opus decoder. Audio is off by default: the phone asks first with
+`AUDIO_STATE(1)` and `AUDIO_CONFIG`.
 
 - `AUDIO` (host -> phone): `<u32 seq, u64 host_ns, u8 flags, u16 frame_size,
   bytes opus>`. One Opus 48 kHz stereo 20 ms frame per datagram. `host_ns` uses
