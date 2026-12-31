@@ -33,6 +33,14 @@ object SessionUi {
     /** Alt+Tab: switch windows on the laptop. */
     fun switchWindowsCombo(): KeyCombo = KeyCombo(KEY_TAB, MOD_ALT)
 
+    /** Quality preset index for a frame rate: 20 -> Low, 30 -> Med, 60 -> High, else -1. */
+    fun presetForFps(fps: Int): Int = when (fps) {
+        20 -> 0
+        30 -> 1
+        60 -> 2
+        else -> -1
+    }
+
     /**
      * Decoder gate for the session. A frame gap breaks the reference
      * frames, so after a gap skip frames until the next keyframe. Do not

@@ -3,6 +3,7 @@
 ## 0.9.0 — unreleased
 
 ### Added
+- **Android Display page (#255):** the session panel Display page now has quality presets (Low, Medium, High) and frame rate choices (20, 30, 60 fps). Both use the existing `QUALITY` message and stay in step with the quality button on the bottom row. No wire change.
 - **Android session rail and panel (#254, #172):** the session screen now has a right rail with `Panel`, `Keys`, `Desktop` (Win+D) and `Windows` (Alt+Tab). The panel sheet has Display, Input, Security and Tools pages. Screens, full screen, scale, middle click, private mode, get clip, rotate code, power and report moved from the bottom row into the panel. The bottom row keeps the text field and Send, Paste, Esc, Tab, Enter, Bksp, zoom and quality. The keys row can be shown or hidden from the rail. No wire change.
 - **Advanced field help text (#201):** each field in the collapsed Advanced section on the Android main screen now has a short explanation under it, as a string resource.
 - **Torch button on the QR scan screen (#119):** `QrScanActivity` now has a Torch button in the bottom row. It turns the camera flash on and off through `FLASH_MODE_TORCH` in the preview request. It stays disabled until the camera preview is ready, and reads **No flash** when the phone has no flash. The torch turns off in `onPause` and when the scan succeeds. The square viewfinder frame from #178 marks where to put the QR code.

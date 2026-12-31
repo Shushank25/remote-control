@@ -22,6 +22,14 @@ class SessionUiTest {
     }
 
     @Test
+    fun frameRateMapsToQualityPreset() {
+        assertEquals(0, SessionUi.presetForFps(20))
+        assertEquals(1, SessionUi.presetForFps(30))
+        assertEquals(2, SessionUi.presetForFps(60))
+        assertEquals(-1, SessionUi.presetForFps(45))
+    }
+
+    @Test
     fun toggleSetsAndClearsOneModifier() {
         val ctrl = 1
         val alt = 2

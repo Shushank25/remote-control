@@ -143,7 +143,7 @@ It has `Panel`, `Keys`, `Desktop` (Win+D) and `Windows` (Alt+Tab).
 layer. Tap the dim layer, `Close` or system back to close it. The sheet has
 four tabs and pages:
 
-- **Display:** `Screens`, `Full screen: On/Off` and `Scale` (-, percent, +).
+- **Display:** `Screens`, quality presets (Low, Medium, High), frame rate choices (20, 30, 60 fps), `Full screen: On/Off` and `Scale` (-, percent, +). A picked preset or frame rate marks the matching buttons with the accent fill.
 - **Input:** the touch mode, a short gesture hint and `Middle click`.
 - **Security:** `Priv:on` or `Priv:off` and a short note.
 - **Tools:** `Get clip`, `Rotate code`, `Power` and `Report`.

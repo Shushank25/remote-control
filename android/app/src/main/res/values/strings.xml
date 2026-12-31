@@ -276,6 +276,11 @@
     <string name="panel_page_security">Security</string>
     <string name="panel_page_tools">Tools</string>
     <string name="panel_scale">Scale</string>
+    <string name="panel_quality">Quality</string>
+    <string name="panel_frame_rate">Frame rate</string>
+    <string name="panel_fps_20">20 fps</string>
+    <string name="panel_fps_30">30 fps</string>
+    <string name="panel_fps_60">60 fps</string>
     <string name="panel_fullscreen_state">Full screen: %1$s</string>
     <string name="cd_panel_fullscreen">Full screen on or off</string>
     <string name="state_on">On</string>

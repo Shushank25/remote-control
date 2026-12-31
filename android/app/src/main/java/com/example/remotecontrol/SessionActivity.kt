@@ -423,10 +423,7 @@ class SessionActivity : Activity() {
         updatePrivateLabel()
         qualityButton = findViewById(R.id.qualityButton)
         qualityButton?.setOnClickListener {
-            qualityIndex = (qualityIndex + 1) % QUALITY_NAMES.size
-            PairingStore.saveQualityIndex(this, qualityIndex)
-            updateQualityLabel()
-            if (connected) session.setManualQuality(qualityIndex)
+            setQualityPreset((qualityIndex + 1) % QUALITY_NAMES.size)
         }
         updateQualityLabel()
         findViewById<Button>(R.id.reportButton).setOnClickListener {
@@ -560,6 +557,7 @@ class SessionActivity : Activity() {
         } else {
             getString(R.string.key_quality, preset)
         }
+        updatePanelQualitySelection()
     }
 
     /** The stats overlay shows two short lines; the report dialog shows the full text (#177). */
@@ -1024,7 +1022,52 @@ class SessionActivity : Activity() {
         findViewById<Button>(R.id.panelFullscreenButton).setOnClickListener {
             setFullscreenOn(!fullscreenOn)
         }
+        setupDisplayQuality()
         updateFullscreenLabel()
+    }
+
+    /** Quality preset buttons and frame rate buttons on the Display page (#255). */
+    private fun setupDisplayQuality() {
+        val presetIds = intArrayOf(
+            R.id.panelQualityLow, R.id.panelQualityMed, R.id.panelQualityHigh
+        )
+        presetIds.forEachIndexed { index, id ->
+            findViewById<Button>(id).setOnClickListener { setQualityPreset(index) }
+        }
+        val fpsIds = intArrayOf(R.id.panelFps20, R.id.panelFps30, R.id.panelFps60)
+        fpsIds.forEachIndexed { index, id ->
+            findViewById<Button>(id).setOnClickListener {
+                if (index in QUALITY_STEPS.indices) setQualityPreset(index)
+            }
+        }
+    }
+
+    private fun setQualityPreset(index: Int) {
+        qualityIndex = index.coerceIn(0, QUALITY_NAMES.lastIndex)
+        PairingStore.saveQualityIndex(this, qualityIndex)
+        updateQualityLabel()
+        if (connected) session.setManualQuality(qualityIndex)
+    }
+
+    private fun updatePanelQualitySelection() {
+        val presetIds = intArrayOf(
+            R.id.panelQualityLow, R.id.panelQualityMed, R.id.panelQualityHigh
+        )
+        for (i in presetIds.indices) {
+            styleChoiceButton(findViewById(presetIds[i]), i == qualityIndex)
+        }
+        val fpsIds = intArrayOf(R.id.panelFps20, R.id.panelFps30, R.id.panelFps60)
+        for (i in fpsIds.indices) {
+            val on = i < QUALITY_STEPS.size &&
+                QUALITY_STEPS[i].fps == QUALITY_STEPS[qualityIndex.coerceIn(0, QUALITY_STEPS.lastIndex)].fps
+            styleChoiceButton(findViewById(fpsIds[i]), on)
+        }
+    }
+
+    private fun styleChoiceButton(button: Button, on: Boolean) {
+        button.setBackgroundResource(if (on) R.drawable.bg_btn_primary else R.drawable.bg_btn_key)
+        button.setTextColor(getColor(if (on) R.color.rc_on_accent else R.color.rc_text))
+        button.isSelected = on
     }
 
     private fun openPanel(page: PanelPage) {
