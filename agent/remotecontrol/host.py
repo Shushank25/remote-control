@@ -50,6 +50,7 @@ from .inputs import (
     decode_input,
 )
 from .net import format_hostport, open_udp, resolve_host
+from .pacer import pace_plan, send_paced
 from .pairing import load_or_create_pairing, read_pairing, rotate_code
 from .power import POWER_LOCK, run_power
 from .private_mode import PrivateMode
@@ -1314,8 +1315,10 @@ class Host:
             self.cfg.mtu,
             fec=fec,
         )
-        for d in datagrams:
-            self._send_to(client, d)
+        # Pacer: spread a multi-datagram frame over a short window so the
+        # burst does not fill the router queue on a slow link.
+        batch, wait_s = pace_plan(len(datagrams), self._quality_fps)
+        send_paced(lambda d: self._send_to(client, d), datagrams, batch, wait_s)
         with self.stats_lock:
             self.frames_sent += 1
             self.fragments_sent += len(datagrams)
