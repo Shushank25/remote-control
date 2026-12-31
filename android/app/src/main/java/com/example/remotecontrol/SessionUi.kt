@@ -53,6 +53,10 @@ object SessionUi {
     /** True when the phone should send a lock action on a clean session end (#258). */
     fun shouldLockOnLeave(enabled: Boolean, connected: Boolean): Boolean = enabled && connected
 
+    /** Power action to send before close, or null when no lock is wanted. */
+    fun lockActionOnClose(enabled: Boolean, connected: Boolean): Int? =
+        if (shouldLockOnLeave(enabled, connected)) POWER_LOCK else null
+
     /** Quality preset index for a frame rate: 20 -> Low, 30 -> Med, 60 -> High, else -1. */
     fun presetForFps(fps: Int): Int = when (fps) {
         20 -> 0
