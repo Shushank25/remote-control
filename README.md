@@ -45,6 +45,10 @@ local network or Tailscale.
 - **Clean screen:** the controls and stats overlay hide after 4 seconds. Swipe
   up from the bottom edge, or double-tap the black strip beside the video, to
   show or hide them.
+- **Desktop host window:** on Windows the host opens a window with the host
+  status and live stats, the pairing QR code and code, the session page and
+  read-only settings. The close button hides the window to the tray. Use
+  `--no-window` to start the host without the window.
 - **Small and dependency-free app:** plain Kotlin and the Android framework, no
   AndroidX and no third-party runtime libraries.
 
@@ -72,6 +76,9 @@ See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) and
 
 - Windows 10 or 11
 - Python 3.11 or newer
+- On Windows, the Microsoft Edge WebView2 Runtime for the host window. Windows
+  11 and recent Windows 10 installs already have it. The setup script installs
+  `pywebview`, the package the window uses.
 - A working H.264 encoder. FFmpeg's `libx264` is always available through the
   `av` package. Hardware encoders (NVENC, Quick Sync, AMF) are used when they
   are faster.
@@ -134,6 +141,10 @@ and install it on the phone. To build the APK yourself, see
    The `mac` and `helper_port` fields are LAN data for the wake feature. They
    are not secrets. The `mac` is not stored in `pairing.json`. The saved
    `helper_port` is stored there, so a running host and helper can follow it.
+
+   On Windows the host also opens the **Remote Control** desktop window. The
+   close button hides it to the tray. Click the tray icon to open it again.
+   `--no-window` starts the host without the window.
 
    > **Windows:** if Windows shows a firewall prompt when you start the host,
    > click **Allow access** and tick **Private networks**. If you clicked
@@ -216,7 +227,8 @@ them):
 | `--encoder` | `auto` | `auto`, `libx264`, `libx265`, `hevc_nvenc`, `hevc_qsv`, `hevc_amf`, or an H.264 hardware name. `auto` uses HEVC when the phone supports it. |
 | `--probe-encoders` | off | Time each encoder on a test pattern and exit (#91). |
 | `--no-keep-awake` | off | Do not keep the laptop awake while the host runs. |
-| `--no-tray` | off | Do not show the Windows tray icon. The tray icon shows the host state and has pause/resume, open host.log, restart and stop. |
+| `--no-tray` | off | Do not show the Windows tray icon. The tray icon shows the host state and has pause/resume, open host.log, restart and stop. This also turns off the desktop host window. |
+| `--no-window` | off | Do not open the Windows desktop host window. The tray icon stays. Set `RC_NO_WINDOW=1` to turn off the window for one shell. |
 | `--helper-port` | saved value (`47822`) | Wake helper port in the LAN beacon for this run. Overrides the saved `helper_port`; a fixed value does not follow later changes. |
 | `--no-helper` | off | Wake helper is off for this run; the beacon shows helper port `0`. The saved value is not changed. |
 | `--no-update-check` | off | Do not ask GitHub Releases for a newer version on start and once a day. |
@@ -430,6 +442,7 @@ Report a security issue privately as described in [SECURITY.md](SECURITY.md).
 | Wake helper does not answer after a helper port change | A running helper without `--port` moves to the saved `helper_port` within a second. If you started it with `helper --port N`, it stays on N; restart it without `--port`. `helper_port` `0` means helper off: run `pairing --helper-port 47822`. |
 | Host exits at once | Another host is already running. The instance lock allows one host per user. |
 | Host does not start after login | Check `%LOCALAPPDATA%\RemoteControl\host.log`. Run `scripts/setup_windows.ps1` again to rebuild the Startup shortcut and the Python environment. |
+| Host window does not open | The window needs `pywebview` and the Microsoft Edge WebView2 Runtime. Run `python -m pip install -r agent/requirements.txt` from the repository root to install `pywebview`. Start the host from a terminal: if `pywebview` is missing, the line `[host] window not available: ...` shows there. Check that you did not pass `--no-window` or `--no-tray`, and that `RC_NO_WINDOW` is not `1`. |
 | Host or helper stops while the laptop is on | Windows may be sleeping, or the host or helper may have stopped. See [Host or helper stops often](docs/TROUBLESHOOTING.md#host-or-helper-stops-often) for AC power settings and the optional watchdog task. |
 | No video, black screen | Use the High preset, check `%LOCALAPPDATA%\RemoteControl\host.log`, and make sure the phone is on 5 GHz Wi-Fi for best results. |
 
