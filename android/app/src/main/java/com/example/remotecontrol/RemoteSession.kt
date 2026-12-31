@@ -388,6 +388,8 @@ class RemoteSession(
         framesDropped = framesDropped,
         decodeP50Ms = synchronized(decodeMs) { percentile(decodeMs, 50.0) },
         e2eP50Ms = synchronized(e2eMs) { percentile(e2eMs, 50.0) },
+        decodeP99Ms = synchronized(decodeMs) { percentile(decodeMs, 99.0) },
+        e2eP99Ms = synchronized(e2eMs) { percentile(e2eMs, 99.0) },
         inputLost = inputLost,
         keyframes = keyframesReceived,
         decoderErrors = decodeErrors,
@@ -1001,6 +1003,10 @@ class RemoteSession(
         statsStartNs = now
         val decP50 = synchronized(decodeMs) { percentile(decodeMs, 50.0) }
         val e2eP50 = synchronized(e2eMs) { percentile(e2eMs, 50.0) }
+        val decP90 = synchronized(decodeMs) { percentile(decodeMs, 90.0) }
+        val decP99 = synchronized(decodeMs) { percentile(decodeMs, 99.0) }
+        val e2eP90 = synchronized(e2eMs) { percentile(e2eMs, 90.0) }
+        val e2eP99 = synchronized(e2eMs) { percentile(e2eMs, 99.0) }
         val rttP50 = synchronized(inputRttMs) { percentile(inputRttMs, 50.0) }
         val text = buildString {
             append("%.1f fps  %.0f kbps  drop %d  kf %d/%d\n".format(fps, kbps, framesDropped, keyframesReceived, keyframeRequests))

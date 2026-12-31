@@ -239,17 +239,17 @@ Reliability for input:
 
 ### Idle (T_IDLE)
 
-The phone tells the host when nobody is using it, so the laptop stops
-capturing and encoding.
+The phone tells the host when nobody is using it. The host keeps watching
+the screen, and change detection decides whether frames go out.
 
 - After N seconds without input the phone sends `IDLE` with payload `01`.
   The Android app uses N = 20 s; the Python reference client uses
   `idle_after_s` (0 = off).
-- The host stops capture and encode; no video frames go out while idle. Pings,
-  input acks and control packets still work.
-- Any `INPUT` packet or `IDLE` with payload `00` resumes at once: the host
-  forces a keyframe and sends frames again. An input packet resumes even if
-  the `IDLE(0)` packet was lost.
+- While idle, a changing screen (a video, a download) keeps streaming frames.
+  A still screen sends nothing. Pings, input acks and control packets still
+  work.
+- Any `INPUT` packet or `IDLE` with payload `00` clears the idle flag at once.
+  An input packet clears it even if the `IDLE(0)` packet was lost.
 - Host stats show `client_idle`; the Android stats overlay shows `idle`.
 
 ### Private mode (T_PRIVATE)

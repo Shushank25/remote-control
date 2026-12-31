@@ -118,6 +118,7 @@ from .protocol import (
     unpack_stats,
 )
 from .relay import encode_control, parse_control
+from .stats import SampleSet
 
 # Capabilities the host supports. HELLO_ACK carries the ones both sides
 # share, so an old phone (no capability block) gets the short 7-byte ack.
@@ -166,6 +167,30 @@ CODEC_NAMES = {CODEC_H264: "h264", CODEC_HEVC: "hevc"}
 def codec_names(codecs) -> str:
     """Codec list for logs, for example "h264,hevc"."""
     return ",".join(CODEC_NAMES.get(c, str(c)) for c in codecs) or "none"
+
+
+def _stage_summary(values: deque[float]) -> dict:
+    """p50/p90/p99 of one stage over its rolling window (ms, 3 decimals)."""
+    if not values:
+        return {"n": 0}
+    s = SampleSet(list(values)).summary()
+    return {
+        "n": s["n"],
+        "p50": round(s["p50"], 3),
+        "p90": round(s["p90"], 3),
+        "p99": round(s["p99"], 3),
+    }
+
+
+def _jank_cause(capture: dict, encode: dict, fps: int) -> str:
+    """Name the stage whose p99 is over one frame period, or "none"."""
+    budget = 1000.0 / fps if fps else 33.3
+    worst, cause = budget, "none"
+    if capture.get("n") and capture["p99"] > worst:
+        worst, cause = capture["p99"], "capture"
+    if encode.get("n") and encode["p99"] > worst:
+        worst, cause = encode["p99"], "encode"
+    return cause
 
 
 @dataclass
@@ -267,8 +292,10 @@ class Host:
         self.path: Optional[str] = None
         self._relay_client_addr: Optional[tuple] = None
         self._relay_source: Optional[tuple] = None
-        # True while the phone has no input (T_IDLE). The video loop then
-        # stops capturing and encoding until input or T_IDLE(0) comes back.
+        # True while the phone has no input (T_IDLE). Info only: change
+        # detection already stops frames on a still screen, and a changing
+        # screen (a video, a download) must keep streaming while the phone
+        # has no input.
         self._idle = False
         # Last auto-update message, shown in the tray menu when set.
         self.update_message: Optional[str] = None
@@ -359,6 +386,9 @@ class Host:
         self.bytes_sent = 0
         self.encode_ms_total = 0.0
         self.capture_ms_total = 0.0
+        # Rolling per-stage samples (last 300 sent frames) for p50/p90/p99.
+        self.encode_samples: deque[float] = deque(maxlen=300)
+        self.capture_samples: deque[float] = deque(maxlen=300)
         self.last_fps = 0.0
         self.inputs_applied = 0
         self.inputs_duplicate = 0
@@ -743,18 +773,14 @@ class Host:
                 self._relay_client_addr = (ip, port)
 
     def _set_client_idle(self, idle: bool) -> None:
-        """Idle-aware streaming: stop encoding while the phone has no input."""
+        """Note that the phone has no input. Video keeps going on change."""
         with self._state_lock:
             if self._idle == idle:
                 return
             self._idle = idle
-        if not idle:
-            # Resume at once with a keyframe so the phone has a picture again.
-            with self._keyframe_lock:
-                self._keyframe_wanted = True
         if self.cfg.verbose:
             print(
-                f"[host] phone {'idle: frames paused' if idle else 'active: frames resumed'}",
+                f"[host] phone {'idle' if idle else 'active'}",
                 flush=True,
             )
 
@@ -797,7 +823,7 @@ class Host:
             return
         if t == T_INPUT:
             if self._idle:
-                # Input is back: resume at once, even if T_IDLE(0) was lost.
+                # Input is back, even if T_IDLE(0) was lost.
                 self._set_client_idle(False)
             seq, event = decode_input(payload)
             if self._deduper.accept(seq):
@@ -1028,7 +1054,7 @@ class Host:
             next(timer)
             with self._state_lock:
                 has_client = self.client_addr is not None
-            if not has_client or self._idle or self._paused:
+            if not has_client or self._paused:
                 time.sleep(0.005)
                 continue
             cap_t0 = time.monotonic_ns()
@@ -1128,10 +1154,10 @@ class Host:
                 self._drain_capture_q()
                 time.sleep(0.005)
                 continue
-            if self._idle or self._paused:
-                # Idle streaming (no input from the phone) or pause control
-                # from the tray: do not capture or encode. Input or resume
-                # sends a keyframe.
+            if self._paused:
+                # Pause control from the tray: do not capture or encode.
+                # Resume sends a keyframe. A phone with no input (T_IDLE)
+                # does not pause video; change detection skips still frames.
                 self._drain_capture_q()
                 time.sleep(0.005)
                 continue
@@ -1206,8 +1232,12 @@ class Host:
             self._take_frame(self._frame_id, cap_t1, enc_t1, data, key)
 
             with self.stats_lock:
-                self.encode_ms_total += (enc_t1 - enc_t0) / 1e6
-                self.capture_ms_total += (cap_t1 - cap_t0) / 1e6
+                enc_ms = (enc_t1 - enc_t0) / 1e6
+                cap_ms = (cap_t1 - cap_t0) / 1e6
+                self.encode_ms_total += enc_ms
+                self.capture_ms_total += cap_ms
+                self.encode_samples.append(enc_ms)
+                self.capture_samples.append(cap_ms)
                 window_frames += 1
                 now = time.monotonic()
                 if now - window_start >= 1.0:
@@ -1398,6 +1428,8 @@ class Host:
     def stats_snapshot(self) -> dict:
         with self.stats_lock:
             fs = self.frames_sent
+            stage_capture = _stage_summary(self.capture_samples)
+            stage_encode = _stage_summary(self.encode_samples)
             return {
                 "frames_sent": fs,
                 "fragments_sent": self.fragments_sent,
@@ -1405,6 +1437,9 @@ class Host:
                 "fps": round(self.last_fps, 1),
                 "avg_encode_ms": round(self.encode_ms_total / fs, 3) if fs else 0.0,
                 "avg_capture_ms": round(self.capture_ms_total / fs, 3) if fs else 0.0,
+                "capture_stats": stage_capture,
+                "encode_stats": stage_encode,
+                "jank_cause": _jank_cause(stage_capture, stage_encode, self._quality_fps),
                 "keyframes_sent": self.keyframes_sent,
                 "frames_skipped": self.frames_skipped,
                 "frames_unchanged": self.frames_unchanged,
