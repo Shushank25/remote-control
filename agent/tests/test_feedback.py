@@ -119,3 +119,30 @@ def test_phone_skips_feedback_when_host_has_no_cap():
         if c is not None:
             c.close()
         h.stop()
+
+
+def test_host_follows_six_percent_bitrate_change():
+    h = _host(1_000_000)
+    try:
+        h._on_feedback(pack_stats(30, 0, 0, 0, 0, 950_000))
+        assert h._pending_bitrate is None  # 5 % is inside the band
+        h._on_feedback(pack_stats(30, 0, 0, 0, 0, 940_000))
+        assert h._pending_bitrate == 940_000  # 6 % is applied
+    finally:
+        h.stop()
+
+
+def test_host_lowers_bitrate_on_high_delay_once():
+    h = _host(1_000_000)
+    try:
+        # jitter_us = 50 ms -> above DELAY_HIGH_MS, no request from the phone
+        h._on_feedback(pack_stats(30, 0, 50_000, 0, 0, 0))
+        assert h._pending_bitrate == 750_000
+        h._pending_bitrate = None
+        h._on_feedback(pack_stats(30, 0, 50_000, 0, 0, 0))
+        assert h._pending_bitrate is None  # no second step while delay stays high
+        h._on_feedback(pack_stats(30, 0, 10_000, 0, 0, 0))  # delay is low again
+        h._on_feedback(pack_stats(30, 0, 50_000, 0, 0, 0))
+        assert h._pending_bitrate == 750_000
+    finally:
+        h.stop()
