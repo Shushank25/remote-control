@@ -313,6 +313,8 @@
     <string name="cd_panel_middle">Middle mouse button</string>
     <string name="panel_private_note">Blanks the laptop screen during the session.</string>
     <string name="panel_mute_host">Mute host</string>
+    <string name="panel_autolock_state">Lock on leave: %1$s</string>
+    <string name="cd_panel_autolock">Lock the laptop when the session ends</string>
     <string name="cd_panel_mute_host">Send the mute key to the laptop</string>
     <string name="above_panel_screens">Choose the laptop screen to share.</string>
 </resources>

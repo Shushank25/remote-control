@@ -79,6 +79,7 @@ class SessionActivity : Activity() {
     private lateinit var panelZoomText: TextView
     private var panelOpen = false
     private var fullscreenOn = true
+    private var autoLockOnLeave = false
     // Step C: top bar and connection pill.
     private var sessionTopBar: View? = null
     private var sessionPill: TextView? = null
@@ -420,6 +421,13 @@ class SessionActivity : Activity() {
             if (connected) session.setPrivate(privateWanted)
         }
         updatePrivateLabel()
+        autoLockOnLeave = PairingStore.loadAutoLockOnLeave(this)
+        findViewById<Button>(R.id.panelAutoLockButton).setOnClickListener {
+            autoLockOnLeave = !autoLockOnLeave
+            PairingStore.saveAutoLockOnLeave(this, autoLockOnLeave)
+            updateAutoLockLabel()
+        }
+        updateAutoLockLabel()
         qualityButton = findViewById(R.id.qualityButton)
         qualityButton?.setOnClickListener {
             setQualityPreset((qualityIndex + 1) % QUALITY_NAMES.size)
@@ -546,6 +554,12 @@ class SessionActivity : Activity() {
 
     private fun updatePrivateLabel() {
         privateButton?.text = getString(if (privateWanted) R.string.key_private_on else R.string.key_private_off)
+    }
+
+    private fun updateAutoLockLabel() {
+        val state = getString(if (autoLockOnLeave) R.string.state_on else R.string.state_off)
+        findViewById<Button>(R.id.panelAutoLockButton).text =
+            getString(R.string.panel_autolock_state, state)
     }
 
     private fun updateQualityLabel() {
@@ -1600,6 +1614,13 @@ class SessionActivity : Activity() {
                     PairingStore.updateLastLink(this, key, ping, path)
                 }
             } catch (_: Exception) {
+            }
+            if (SessionUi.shouldLockOnLeave(autoLockOnLeave, connected)) {
+                session.requestPower(POWER_LOCK)
+                try {
+                    Thread.sleep(80)
+                } catch (_: InterruptedException) {
+                }
             }
             session.stop()
         }

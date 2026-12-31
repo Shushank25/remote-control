@@ -50,6 +50,9 @@ object SessionUi {
     /** Alt+Tab: switch windows on the laptop. */
     fun switchWindowsCombo(): KeyCombo = KeyCombo(KEY_TAB, MOD_ALT)
 
+    /** True when the phone should send a lock action on a clean session end (#258). */
+    fun shouldLockOnLeave(enabled: Boolean, connected: Boolean): Boolean = enabled && connected
+
     /** Quality preset index for a frame rate: 20 -> Low, 30 -> Med, 60 -> High, else -1. */
     fun presetForFps(fps: Int): Int = when (fps) {
         20 -> 0
