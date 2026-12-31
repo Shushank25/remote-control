@@ -42,7 +42,7 @@ from .inputs import (
 )
 from .net import format_hostport, open_udp, resolve_host
 from .pairing import load_or_create_pairing, read_pairing, rotate_code
-from .power import run_power
+from .power import POWER_LOCK, run_power
 from .private_mode import PrivateMode
 from .protocol import (
     CAP_FEC,
@@ -166,6 +166,8 @@ class HostConfig:
     # Old behaviour: a client close ends the host. Off for saved pairing so
     # the host stays ready for the next connection.
     stop_on_close: bool = True
+    # Lock the laptop screen when the phone closes the session (#258).
+    lock_on_disconnect: bool = False
     # Drop a session that sends nothing for this many seconds. The phone
     # pings every 0.5 s, so this only fires when the phone is gone and the
     # close message was lost. 0 disables it.
@@ -867,6 +869,10 @@ class Host:
                 if self.cfg.verbose:
                     print("[host] client closed the session")
                 self._close_session()
+                if self.cfg.lock_on_disconnect:
+                    status = run_power(POWER_LOCK)
+                    if self.cfg.verbose:
+                        print(f"[host] lock on disconnect: status {status}", flush=True)
                 if self.cfg.stop_on_close:
                     self._stop.set()
 

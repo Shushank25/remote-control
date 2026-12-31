@@ -3,6 +3,7 @@
 ## 0.9.0 — unreleased
 
 ### Added
+- **Host lock on disconnect (#258):** new `host --lock-on-disconnect` flag locks the Windows laptop when the phone closes the session. The phone toggle is still open.
 - **Android mute host button (#260):** the Security page has a `Mute host` button. It sends the existing media mute key, so no wire change is needed.
 - **Android keyboard page (#257):** the rail `Keys` button and a new `Keyboard` panel tab open a keyboard page with three tabs: `Text` (type and send), `Shortcuts` (the same Windows shortcut rows) and `PC keyboard` (letters, digits, punctuation, Esc, Tab, Bksp, Enter and Space). It uses the existing text and key messages. No wire change.
 - **Android Windows shortcuts page (#256):** new Shortcuts rail button and panel page with Copy, Paste, Cut, Select all, Undo, Save, Start, Show desktop, Switch windows, Lock screen, Close window, Screen snip and Escape. It sends the existing key and modifier messages. New injector test proves Win+D, Win+L, Win+Shift+S and Alt+F4 strokes; no wire change.
