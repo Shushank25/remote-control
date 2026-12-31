@@ -15,7 +15,7 @@
 |                       PHONE (reference client or app)                   |
 | receive thread   : recv UDP -> reassemble -> MediaCodec/PyAV -> draw    |
 | input thread     : touch/keys -> input packets, ack + resend            |
-| stats            : fps, drops, e2e p50, decode p50, ping, input RTT     |
+| stats            : fps, drops, e2e p50/p90/p99, decode p50/p90/p99, ping, input RTT |
 +-------------------------------------------------------------------------+
 ```
 
