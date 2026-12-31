@@ -81,6 +81,8 @@ const val T_POWER = 0x26
 const val T_POWER_RESULT = 0x27
 const val T_MONITORS = 0x24
 const val T_MONITORS_RESULT = 0x25
+const val T_CAPTURE_SIZE = 0x2B
+const val T_CAPTURE_SIZE_RESULT = 0x2C
 
 const val WAKE_NONCE_SIZE = 16
 const val WAKE_STATE_RUNNING = 0
@@ -116,6 +118,7 @@ const val CAP_REJECT_REASON = 0x02
 const val CAP_AUDIO = 0x04
 const val CAP_FILE_TRANSFER = 0x08
 const val CAP_FEC = 0x10
+const val CAP_CAPTURE_SIZE = 0x40
 
 const val CODEC_H264 = 1
 const val CODEC_HEVC = 2
@@ -693,6 +696,27 @@ fun unpackMonitorsResult(payload: ByteArray): Pair<Int, List<MonitorInfo>> {
         )
     }
     return current to list
+}
+
+// Capture resolution (#259) --------------------------------------------------
+
+const val CAPTURE_SIZE_OK = 0
+const val CAPTURE_SIZE_NOT_SUPPORTED = 1
+const val CAPTURE_SIZE_BAD = 2
+
+/** T_CAPTURE_SIZE payload: <u16 width, u16 height>; 0, 0 = native. */
+fun packCaptureSize(width: Int, height: Int): ByteArray {
+    require(width in 0..4096 && height in 0..2160) { "capture size out of range" }
+    val b = ByteArray(4)
+    putU16(b, 0, width)
+    putU16(b, 2, height)
+    return b
+}
+
+/** Return (width, height) from a T_CAPTURE_SIZE_RESULT payload. */
+fun unpackCaptureSizeResult(payload: ByteArray): Triple<Int, Int, Int> {
+    if (payload.size != 5) throw ProtocolException("bad capture size result payload size")
+    return Triple(u16(payload, 0), u16(payload, 2), payload[4].toInt() and 0xFF)
 }
 
 // Wake packets ---------------------------------------------------------------

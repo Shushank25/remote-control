@@ -810,6 +810,30 @@ class SessionActivity : Activity() {
             }
         }
 
+        override fun onCaptureSize(width: Int, height: Int, status: Int) {
+            mainHandler.post {
+                if (destroyed) return@post
+                if (status == CAPTURE_SIZE_OK && width > 0 && height > 0) {
+                    videoW = width
+                    videoH = height
+                    fitVideo()
+                    updatePanelResolutionSelection()
+                    Toast.makeText(
+                        this@SessionActivity,
+                        getString(R.string.toast_capture_size_ok, width, height),
+                        Toast.LENGTH_SHORT,
+                    ).show()
+                } else {
+                    val msg = if (status == CAPTURE_SIZE_NOT_SUPPORTED) {
+                        R.string.toast_capture_size_unsupported
+                    } else {
+                        R.string.toast_capture_size_failed
+                    }
+                    Toast.makeText(this@SessionActivity, msg, Toast.LENGTH_LONG).show()
+                }
+            }
+        }
+
         override fun onMonitors(current: Int, monitors: List<MonitorInfo>) {
             mainHandler.post {
                 if (destroyed) return@post
@@ -1050,7 +1074,30 @@ class SessionActivity : Activity() {
             sendMediaKey(KEY_MEDIA_MUTE)
         }
         setupDisplayQuality()
+        setupDisplayResolution()
         updateFullscreenLabel()
+    }
+
+    /** Capture resolution buttons on the Display page (#259). */
+    private fun setupDisplayResolution() {
+        val ids = intArrayOf(R.id.panelResNative, R.id.panelRes1080, R.id.panelRes720)
+        val sizes = arrayOf(Pair(0, 0), Pair(1920, 1080), Pair(1280, 720))
+        ids.forEachIndexed { i, id ->
+            findViewById<Button>(id).setOnClickListener {
+                if (connected) session.requestCaptureSize(sizes[i].first, sizes[i].second)
+            }
+        }
+        updatePanelResolutionSelection()
+    }
+
+    private fun updatePanelResolutionSelection() {
+        val ids = intArrayOf(R.id.panelResNative, R.id.panelRes1080, R.id.panelRes720)
+        val selected = when {
+            videoW == 1920 && videoH == 1080 -> 1
+            videoW == 1280 && videoH == 720 -> 2
+            else -> 0
+        }
+        ids.forEachIndexed { i, id -> styleChoiceButton(findViewById<Button>(id), i == selected) }
     }
 
     /** Build the Windows shortcuts grid once from ShortcutAction (#256). */
@@ -1203,6 +1250,7 @@ class SessionActivity : Activity() {
                 QUALITY_STEPS[i].fps == QUALITY_STEPS[qualityIndex.coerceIn(0, QUALITY_STEPS.lastIndex)].fps
             styleChoiceButton(findViewById(fpsIds[i]), on)
         }
+        updatePanelResolutionSelection()
     }
 
     private fun styleChoiceButton(button: Button, on: Boolean) {

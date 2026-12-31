@@ -297,7 +297,14 @@
     <string name="shortcut_close_window">Close window</string>
     <string name="shortcut_screen_snip">Screen snip</string>
     <string name="shortcut_escape">Escape</string>
-    <string name="panel_scale">Scale</string>
+    <string name="panel_scale">Scale</string>
+    <string name="panel_resolution">Resolution</string>
+    <string name="panel_res_native">Native</string>
+    <string name="panel_res_1080">1080p</string>
+    <string name="panel_res_720">720p</string>
+    <string name="toast_capture_size_ok">Resolution set to %1$dx%2$d</string>
+    <string name="toast_capture_size_failed">The host could not change the resolution.</string>
+    <string name="toast_capture_size_unsupported">The host does not support resolution changes.</string>
     <string name="panel_quality">Quality</string>
     <string name="panel_frame_rate">Frame rate</string>
     <string name="panel_fps_20">20 fps</string>

@@ -14,7 +14,7 @@ import kotlin.math.max
 const val INPUT_RESEND_MIN_NS = 30_000_000L
 
 /** Capabilities the app advertises in HELLO: feedback, reject reason and FEC. */
-const val CLIENT_CAPS_FLAGS = CAP_FEEDBACK or CAP_REJECT_REASON or CAP_FEC
+const val CLIENT_CAPS_FLAGS = CAP_FEEDBACK or CAP_REJECT_REASON or CAP_FEC or CAP_CAPTURE_SIZE
 
 fun inputResendNs(pingMs: Double): Long {
     if (pingMs.isNaN() || pingMs <= 0.0) return INPUT_RESEND_MIN_NS
@@ -62,6 +62,9 @@ class RemoteSession(
         fun onPowerResult(action: Int, status: Int)
         /** Reply to requestMonitors() or selectMonitor(): current index and list. */
         fun onMonitors(current: Int, monitors: List<MonitorInfo>)
+
+        /** Reply to requestCaptureSize(): status 0 = ok, 1 = not supported, 2 = bad. */
+        fun onCaptureSize(width: Int, height: Int, status: Int) {}
 
         /** retryable=false means the pair was rejected (bad code/host id): do
          *  not retry, because every failed HELLO counts toward the host's
@@ -217,6 +220,9 @@ class RemoteSession(
     private var pendingMonitorsList = false
     @Volatile
     private var pendingMonitorSelect: Int? = null
+    // Capture resolution (#259): width/height requested by the UI thread.
+    @Volatile
+    private var pendingCaptureSize: Pair<Int, Int>? = null
 
     private class PendingInput(
         val payload: ByteArray,
@@ -328,6 +334,12 @@ class RemoteSession(
      *  and the next keyframe has the new size. Called from the UI thread. */
     fun selectMonitor(index: Int) {
         pendingMonitorSelect = index
+    }
+
+    /** Ask the host for a capture size in pixels. 0, 0 means native size.
+     *  The reply comes to onCaptureSize(). Called from the UI thread. */
+    fun requestCaptureSize(width: Int, height: Int) {
+        pendingCaptureSize = Pair(width, height)
     }
 
     /** Ask the host for a new video fps and bitrate (bits/s).
@@ -633,6 +645,20 @@ class RemoteSession(
                 } catch (_: Exception) {
                 }
             }
+            T_CAPTURE_SIZE_RESULT -> {
+                try {
+                    val (width, height, status) = unpackCaptureSizeResult(payload)
+                    if (status == CAPTURE_SIZE_OK && width > 0 && height > 0) {
+                        if (width != screenWidth || height != screenHeight) {
+                            screenWidth = width
+                            screenHeight = height
+                            recoverDecoder()
+                        }
+                    }
+                    listener.onCaptureSize(width, height, status)
+                } catch (_: Exception) {
+                }
+            }
             T_MONITORS_RESULT -> {
                 try {
                     val (current, monitors) = unpackMonitorsResult(payload)
@@ -870,6 +896,19 @@ class RemoteSession(
                 try {
                     sendRaw(c2h.seal(T_MONITORS, packMonitorSelect(monitorPick)))
                 } catch (_: Exception) {
+                }
+            }
+            val sizeAsk = pendingCaptureSize
+            if (sizeAsk != null) {
+                pendingCaptureSize = null
+                val capsNow = caps
+                if (capsNow != null && (capsNow.flags and CAP_CAPTURE_SIZE) != 0) {
+                    try {
+                        sendRaw(c2h.seal(T_CAPTURE_SIZE, packCaptureSize(sizeAsk.first, sizeAsk.second)))
+                    } catch (_: Exception) {
+                    }
+                } else {
+                    listener.onCaptureSize(0, 0, CAPTURE_SIZE_NOT_SUPPORTED)
                 }
             }
             val now = System.nanoTime()
