@@ -14,6 +14,7 @@ It is short on purpose. The code and the tests are the source of truth.
 - Video loss repair (#135): the host repeats the last fragment and adds one parity fragment; the Python phone and the Android app rebuild one lost fragment. Video uses no NACK; a frame that cannot be rebuilt uses a keyframe request.
 - HEVC (H.265): the Python host and phone and the Android app use HEVC when the phone decoder supports it, with H.264 fallback.
 - Encoder probe: `--probe-encoders` times NVENC, Quick Sync, AMF, Media Foundation and libx264 (#91).
+- Desktop host window and tray menu: the Windows host opens a pywebview window (Edge WebView2) with the D1 to D5 pages for status, pairing, session and settings. The close button hides it to the tray, the tray menu opens each page, and `--no-window` turns the window off. Tests in `test_window.py`.
 
 ## Next, not started
 

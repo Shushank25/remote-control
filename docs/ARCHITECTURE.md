@@ -38,6 +38,10 @@ The host is one UDP socket; a single client session at a time. Video and input s
 | `relay.py` | rendezvous + fallback forwarding, relay control message helpers |
 | `stats.py` | percentile summaries |
 | `adaptive.py` | client-side quality steps: one step down on loss or high RTT, one step up on recovery |
+| `window.py` | desktop host window (pywebview + Edge WebView2): state payload, close-to-tray, bridge actions |
+| `webui.py` | page markup and script for the host window (D1 to D5) |
+| `webicons.py` | inline SVG icon shapes used by the host window |
+| `tray.py` | Windows tray icon and menu (`Shell_NotifyIcon`): state, pause/resume, open log, restart, stop |
 | `__main__.py` | CLI: `host`, `client`, `relay`, `helper`, `pairing` |
 | `bench/` | `latency_bench.py` (loopback), `interprocess_demo.py` (two real processes) |
 
