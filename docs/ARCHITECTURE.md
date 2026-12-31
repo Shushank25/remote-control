@@ -47,7 +47,8 @@ The host is one UDP socket; a single client session at a time. Video and input s
 
 ### Threads and queues
 
-- **video loop**: fixed-rate deadlines (`capture_fps_timer`). For each tick: grab, encode (one call, one packet), fragment, send. No frame queue at all: if the loop falls behind, it re-syncs the clock instead of bursting. The only buffering is the network itself.
+- **video loop**: fixed-rate deadlines (`capture_fps_timer`). For each tick: compare the grabbed frame with the last encoded frame, encode only when the screen changed (one call, one packet), fragment, send. No frame queue at all: if the loop falls behind, it re-syncs the clock instead of bursting. The only buffering is the network itself.
+- **change detection and adaptive frame rate:** the video loop keeps a copy of the last encoded frame (`Host._last_frame`). A grabbed frame that is identical is not encoded or sent; the counter `frames_unchanged` goes up. The phone keeps the last decoded picture on screen, so the stream runs at the rate of screen change, not at the fixed fps. A forced keyframe (session start, `KEYFRAME_REQ`, pause resume), a new session, and a codec, quality or monitor change clear the saved frame, so a frame goes out at once even when the screen is still. The synthetic and `mss` captures always return a new frame; `dxgi` returns the last frame when the desktop did not change, so it now costs one compare instead of an encode and a send.
 - **net thread**: receives datagrams. Unknown session + `HELLO` -> handshake. Known session -> decrypt, then dispatch:
   - `INPUT` -> dedupe, `INPUT_ACK`, push to the input queue (bounded 2048; drops when full)
   - `KEYFRAME_REQ` -> set flag, the video loop forces the next frame to IDR
@@ -143,6 +144,10 @@ Decode call alone: 1.96 ms median. Input RTT: 0.55 ms median. So on loopback the
 - **Idle-aware streaming:** the phone sends `T_IDLE(1)` after N seconds
   without input (Android: 20 s). The host stops capture and encode; any input
   or `T_IDLE(0)` resumes at once with an IDR.
+- **Change detection (adaptive frame rate):** the host encodes and sends a
+  frame only when the screen differs from the last encoded frame. A still
+  screen sends one frame, then only the grabs continue. A keyframe request or
+  a session change still sends a frame at once.
 
 ## Failure handling
 
@@ -157,6 +162,7 @@ Decode call alone: 1.96 ms median. Input RTT: 0.55 ms median. So on loopback the
 | Client sends `CLOSE` | Host stops its threads (used by tests and clean shutdown) |
 | Direct path blocked | Phone tries direct first (default 1.5 s), then falls back to the relay; the host logs `path: relay` |
 | Relay room missing | Relay sends an error; the phone keeps retrying the room while the direct path is tried first |
+| Still screen | Host compares each grabbed frame with the last encoded frame; an unchanged frame is not encoded or sent, and the phone keeps the last frame on screen (`frames_unchanged` counts it). A keyframe request or session change sends a frame at once |
 | Phone idle (no input for N s) | Phone sends `T_IDLE(1)`; host stops capture and encode. Input or `T_IDLE(0)` resumes at once with a keyframe |
 | Link loss or high RTT | Phone's adaptive controller steps fps and bitrate down one at a time (2 s window, 6 s cooldown) and back up on recovery, using `T_QUALITY` |
 
