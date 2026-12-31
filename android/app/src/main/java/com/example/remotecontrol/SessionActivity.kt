@@ -993,6 +993,9 @@ class SessionActivity : Activity() {
         sideRail?.findViewById<Button>(R.id.railKeysButton)?.setOnClickListener {
             toggleKeyRow()
         }
+        sideRail?.findViewById<Button>(R.id.railShortcutsButton)?.setOnClickListener {
+            if (panelOpen) showPanelPage(PanelPage.SHORTCUTS) else openPanel(PanelPage.SHORTCUTS)
+        }
         sideRail?.findViewById<Button>(R.id.railDesktopButton)?.setOnClickListener {
             sendCombo(SessionUi.showDesktopCombo())
         }
@@ -1013,6 +1016,10 @@ class SessionActivity : Activity() {
         findViewById<Button>(R.id.panelTabTools).setOnClickListener {
             showPanelPage(PanelPage.TOOLS)
         }
+        findViewById<Button>(R.id.panelTabShortcuts).setOnClickListener {
+            showPanelPage(PanelPage.SHORTCUTS)
+        }
+        setupShortcuts()
         findViewById<Button>(R.id.panelZoomOutButton).setOnClickListener {
             zoomAbout(1f / ZOOM_STEP, videoContainer.width / 2f, videoContainer.height / 2f)
         }
@@ -1024,6 +1031,41 @@ class SessionActivity : Activity() {
         }
         setupDisplayQuality()
         updateFullscreenLabel()
+    }
+
+    /** Build the Windows shortcuts grid once from ShortcutAction (#256). */
+    private fun setupShortcuts() {
+        val list = findViewById<LinearLayout>(R.id.panelShortcutsList)
+        for (action in ShortcutAction.values()) {
+            val label = getString(shortcutLabel(action))
+            val button = layoutInflater.inflate(R.layout.item_key, list, false) as Button
+            button.text = label
+            button.contentDescription = label
+            val lp = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            )
+            lp.bottomMargin = resources.getDimensionPixelSize(R.dimen.space_1)
+            button.layoutParams = lp
+            button.setOnClickListener { sendCombo(KeyCombo(action.keysym, action.modifiers)) }
+            list.addView(button)
+        }
+    }
+
+    private fun shortcutLabel(action: ShortcutAction): Int = when (action) {
+        ShortcutAction.COPY -> R.string.shortcut_copy
+        ShortcutAction.PASTE -> R.string.shortcut_paste
+        ShortcutAction.CUT -> R.string.shortcut_cut
+        ShortcutAction.SELECT_ALL -> R.string.shortcut_select_all
+        ShortcutAction.UNDO -> R.string.shortcut_undo
+        ShortcutAction.SAVE -> R.string.shortcut_save
+        ShortcutAction.START -> R.string.shortcut_start
+        ShortcutAction.DESKTOP -> R.string.shortcut_desktop
+        ShortcutAction.SWITCH_WINDOWS -> R.string.shortcut_switch_windows
+        ShortcutAction.LOCK_SCREEN -> R.string.shortcut_lock
+        ShortcutAction.CLOSE_WINDOW -> R.string.shortcut_close_window
+        ShortcutAction.SCREEN_SNIP -> R.string.shortcut_screen_snip
+        ShortcutAction.ESCAPE -> R.string.shortcut_escape
     }
 
     /** Quality preset buttons and frame rate buttons on the Display page (#255). */
@@ -1093,6 +1135,7 @@ class SessionActivity : Activity() {
             PanelPage.INPUT to R.id.panelPageInput,
             PanelPage.SECURITY to R.id.panelPageSecurity,
             PanelPage.TOOLS to R.id.panelPageTools,
+            PanelPage.SHORTCUTS to R.id.panelPageShortcuts,
         )
         for ((item, id) in pages) {
             findViewById<View>(id).visibility = if (item == page) View.VISIBLE else View.GONE
@@ -1102,6 +1145,7 @@ class SessionActivity : Activity() {
             PanelPage.INPUT to R.id.panelTabInput,
             PanelPage.SECURITY to R.id.panelTabSecurity,
             PanelPage.TOOLS to R.id.panelTabTools,
+            PanelPage.SHORTCUTS to R.id.panelTabShortcuts,
         )
         for ((item, id) in tabs) {
             val tab = findViewById<Button>(id)

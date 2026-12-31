@@ -267,8 +267,17 @@ const val EV_TEXT = 5
 const val EV_CLOSE = 6
 const val EV_KEY_EXT = 7 // key with a 32-bit keysym (media keys, above 0xFFFF)
 
-// Lowercase letter keysyms are their ASCII codes: 'd' = 0x64.
+// Lowercase letter keysyms are their ASCII codes: 'a' = 0x61, 'd' = 0x64.
+const val KEY_A = 0x61
+const val KEY_C = 0x63
 const val KEY_D = 0x64
+const val KEY_L = 0x6C
+const val KEY_S = 0x73
+const val KEY_V = 0x76
+const val KEY_X = 0x78
+const val KEY_Z = 0x7A
+const val KEY_SUPER_L = 0xFFEB
+const val KEY_CAPS_LOCK = 0xFFE5
 const val KEY_BACKSPACE = 0xFF08
 const val KEY_TAB = 0xFF09
 const val KEY_RETURN = 0xFF0D

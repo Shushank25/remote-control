@@ -3,6 +3,7 @@
 ## 0.9.0 — unreleased
 
 ### Added
+- **Android Windows shortcuts page (#256):** new Shortcuts rail button and panel page with Copy, Paste, Cut, Select all, Undo, Save, Start, Show desktop, Switch windows, Lock screen, Close window, Screen snip and Escape. It sends the existing key and modifier messages. New injector test proves Win+D, Win+L, Win+Shift+S and Alt+F4 strokes; no wire change.
 - **Android Display page (#255):** the session panel Display page now has quality presets (Low, Medium, High) and frame rate choices (20, 30, 60 fps). Both use the existing `QUALITY` message and stay in step with the quality button on the bottom row. No wire change.
 - **Android session rail and panel (#254, #172):** the session screen now has a right rail with `Panel`, `Keys`, `Desktop` (Win+D) and `Windows` (Alt+Tab). The panel sheet has Display, Input, Security and Tools pages. Screens, full screen, scale, middle click, private mode, get clip, rotate code, power and report moved from the bottom row into the panel. The bottom row keeps the text field and Send, Paste, Esc, Tab, Enter, Bksp, zoom and quality. The keys row can be shown or hidden from the rail. No wire change.
 - **Advanced field help text (#201):** each field in the collapsed Advanced section on the Android main screen now has a short explanation under it, as a string resource.

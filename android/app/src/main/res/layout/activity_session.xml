@@ -339,6 +339,16 @@
             android:contentDescription="@string/cd_rail_keys" />
 
         <Button
+            android:id="@+id/railShortcutsButton"
+            style="@style/KeyButton"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginBottom="@dimen/space_1"
+            android:minWidth="80dp"
+            android:text="@string/rail_shortcuts"
+            android:contentDescription="@string/cd_rail_shortcuts" />
+
+        <Button
             android:id="@+id/railDesktopButton"
             style="@style/KeyButton"
             android:layout_width="wrap_content"
@@ -445,7 +455,15 @@
                     style="@style/KeyButton"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
+                    android:layout_marginEnd="@dimen/space_1"
                     android:text="@string/panel_page_tools" />
+
+                <Button
+                    android:id="@+id/panelTabShortcuts"
+                    style="@style/KeyButton"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="@string/panel_page_shortcuts" />
             </LinearLayout>
         </HorizontalScrollView>
 
@@ -710,6 +728,21 @@
                         android:layout_marginTop="@dimen/space_2"
                         android:text="@string/action_report"
                         android:contentDescription="@string/cd_report" />
+                </LinearLayout>
+
+                <!-- Shortcuts page (#256) -->
+                <LinearLayout
+                    android:id="@+id/panelPageShortcuts"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical"
+                    android:visibility="gone">
+
+                    <LinearLayout
+                        android:id="@+id/panelShortcutsList"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:orientation="vertical" />
                 </LinearLayout>
             </LinearLayout>
         </ScrollView>
