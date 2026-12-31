@@ -148,3 +148,33 @@ def test_keyframe_request_sends_same_picture_again():
             c.close()
     finally:
         h.stop()
+
+
+def test_prepare_frame_reuses_result_for_same_raw_object():
+    from remotecontrol.host import Host, HostConfig
+
+    h = Host(HostConfig(
+        port=0, width=64, height=48, fps=30, bitrate=1_000_000,
+        capture="synthetic", injector="recording", verbose=False,
+        encoder="libx264",
+    ))
+    try:
+        calls = []
+        real = h.encoder.prepare
+
+        def counting(raw):
+            calls.append(1)
+            return real(raw)
+
+        h.encoder.prepare = counting
+        raw = h.capture.grab()
+        a = h._prepare_frame(raw)
+        b = h._prepare_frame(raw)     # same object: no second prepare
+        assert a is b
+        assert len(calls) == 1
+        other = h.capture.grab()      # new object: prepare runs again
+        c = h._prepare_frame(other)
+        assert c is not a
+        assert len(calls) == 2
+    finally:
+        h.encoder.close()
