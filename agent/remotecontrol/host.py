@@ -143,12 +143,22 @@ def keyframe_allowed(now: float, last_key_at: float, cooldown: float = KEYFRAME_
     return now - last_key_at >= cooldown
 
 
+# Stride for the fast sample in frames_differ: a moving screen is caught
+# on a small sample, so the full byte compare only runs for a near-still screen.
+_DIFF_SAMPLE = 8
+
+
 def frames_differ(prev, cur) -> bool:
     """True when cur is a different picture from prev (None counts as different)."""
     if prev is None:
         return True
     if prev.shape != cur.shape or prev.dtype != cur.dtype:
         return True
+    # Cheap path: compare every 8th row and column first. Most changed frames
+    # differ here, so the full frame is not read.
+    if not np.array_equal(prev[::_DIFF_SAMPLE, ::_DIFF_SAMPLE], cur[::_DIFF_SAMPLE, ::_DIFF_SAMPLE]):
+        return True
+    # Small changes (a cursor, one pixel) are only in the full compare.
     return not np.array_equal(prev, cur)
 HOST_CODECS = (CODEC_H264, CODEC_HEVC)
 
