@@ -1,8 +1,10 @@
 # Audio streaming design
 
 Status: protocol packets, vectors, host capture and Opus encode, and Android
-MediaCodec decode with `AudioTrack` playback are in place (#137). A real phone
-audio check is pending.
+MediaCodec decode with `AudioTrack` playback are in place (#137). Real phone
+playback, mute and session-end stop were checked on a Xiaomi Mi A1 (Android 13)
+on 2026-12-31; see `docs/TESTING.md`. Not checked: audio/video sync within
+100 ms, Bluetooth route, and the sound heard by ear.
 
 ## Goal
 

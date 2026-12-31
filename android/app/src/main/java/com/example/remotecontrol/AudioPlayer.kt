@@ -6,8 +6,8 @@ import android.media.AudioTrack
 import android.media.MediaCodec
 import android.media.MediaCodecList
 import android.media.MediaFormat
-import java.util.concurrent.ArrayBlockingQueue
-import java.util.concurrent.TimeUnit
+import android.util.Log
+import java.nio.ByteBuffer
 
 /** True when this phone has a platform Opus decoder (MediaCodec "audio/opus"). */
 fun opusDecoderAvailable(): Boolean {
@@ -26,13 +26,15 @@ fun opusDecoderAvailable(): Boolean {
 /**
  * Decode Opus packets with the platform MediaCodec "audio/opus" decoder and
  * play them with AudioTrack in streaming, low-latency mode (#137).
+ * Uses [AudioJitterBuffer]: waits for 3 frames before play, keeps at most 5
+ * frames and drops old or duplicate sequence numbers.
  * No new library. Runs its own thread, never the receiver thread.
  */
 class AudioPlayer(
     private val onError: (Int) -> Unit,
 ) {
-    // About 0.5 s of audio. A slow link drops old frames, not new ones.
-    private val queue = ArrayBlockingQueue<AudioFrame>(25)
+    private val lock = Object()
+    private val buffer = AudioJitterBuffer()
 
     @Volatile
     private var running = false
@@ -49,23 +51,43 @@ class AudioPlayer(
         thread = Thread({ playLoop() }, "rc-audio").also { it.start() }
     }
 
-    /** Queue one frame. Late frames are dropped using the PING clock offset. */
+    /** Add one frame to the jitter buffer. Late, old and duplicate frames are dropped. */
     fun enqueue(frame: AudioFrame, offsetNs: Long, nowNs: Long) {
         if (!running) return
         clockOffsetNs = offsetNs
         if (audioFrameLate(frame.hostNs, offsetNs, nowNs)) return
-        if (!queue.offer(frame)) {
-            queue.poll()
-            queue.offer(frame)
+        synchronized(lock) {
+            if (buffer.add(frame.seq, frame.hostNs, frame.flags, frame.opus)) {
+                lock.notifyAll()
+            }
         }
     }
 
     @Synchronized
     fun stop() {
         running = false
+        synchronized(lock) {
+            buffer.clear()
+            lock.notifyAll()
+        }
         thread?.interrupt()
         thread = null
-        queue.clear()
+    }
+
+    /** Next frame to play. Waits while the buffer has fewer than 3 frames. */
+    private fun nextFrame(): AudioFrame? {
+        synchronized(lock) {
+            while (running) {
+                val frame = buffer.popReady()
+                if (frame != null) return frame
+                try {
+                    lock.wait(100)
+                } catch (_: InterruptedException) {
+                    return null
+                }
+            }
+        }
+        return null
     }
 
     private fun playLoop() {
@@ -75,6 +97,12 @@ class AudioPlayer(
             val format = MediaFormat.createAudioFormat(
                 MediaFormat.MIMETYPE_AUDIO_OPUS, AUDIO_SAMPLE_RATE, 2
             )
+            // Some platform Opus decoders (OMX.google.opus.decoder) need the
+            // OpusHead identification header in csd-0, plus csd-1 codec delay
+            // (pre-skip) and csd-2 seek pre-roll in nanoseconds.
+            format.setByteBuffer("csd-0", ByteBuffer.wrap(opusHead()))
+            format.setByteBuffer("csd-1", ByteBuffer.wrap(longLe(AUDIO_PRE_SKIP_NS)))
+            format.setByteBuffer("csd-2", ByteBuffer.wrap(longLe(AUDIO_SEEK_PRE_ROLL_NS)))
             val decoder = MediaCodec.createDecoderByType(MediaFormat.MIMETYPE_AUDIO_OPUS)
             codec = decoder
             decoder.configure(format, null, null, 0)
@@ -82,13 +110,10 @@ class AudioPlayer(
             val audioTrack = buildTrack()
             track = audioTrack
             audioTrack.play()
+            Log.i("AudioPlayer", "audio player started")
             val info = MediaCodec.BufferInfo()
             while (running) {
-                val frame = try {
-                    queue.poll(100, TimeUnit.MILLISECONDS)
-                } catch (_: InterruptedException) {
-                    break
-                } ?: continue
+                val frame = nextFrame() ?: continue
                 val offset = clockOffsetNs
                 if (offset != Long.MIN_VALUE &&
                     audioFrameLate(frame.hostNs, offset, System.nanoTime())
@@ -108,11 +133,14 @@ class AudioPlayer(
                 }
                 drain(decoder, audioTrack, info)
             }
-        } catch (_: Exception) {
+        } catch (e: Exception) {
+            Log.e("AudioPlayer", "audio player failed: ${e.javaClass.simpleName}: ${e.message}")
             if (running) onError(AUDIO_REASON_NO_CODEC)
         } finally {
             running = false
-            queue.clear()
+            synchronized(lock) {
+                buffer.clear()
+            }
             try {
                 track?.stop()
             } catch (_: Exception) {
@@ -139,7 +167,8 @@ class AudioPlayer(
             if (outIndex == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) continue
             if (outIndex < 0) continue
             val out = codec.getOutputBuffer(outIndex)
-            if (out != null && info.size > 0) {
+            val isConfig = info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG != 0
+            if (out != null && info.size > 0 && !isConfig) {
                 out.position(info.offset)
                 out.limit(info.offset + info.size)
                 val pcm = ByteArray(info.size)
@@ -151,6 +180,27 @@ class AudioPlayer(
             codec.releaseOutputBuffer(outIndex, false)
             if (info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0) return
         }
+    }
+
+    /** 64-bit little-endian value for csd-1 and csd-2. */
+    private fun longLe(value: Long): ByteArray {
+        val b = ByteArray(8)
+        for (i in 0 until 8) b[i] = ((value ushr (8 * i)) and 0xFF).toByte()
+        return b
+    }
+
+    /** OpusHead for 48 kHz stereo (RFC 7845), 19 bytes, mapping family 0. */
+    private fun opusHead(): ByteArray {
+        val head = ByteArray(19)
+        "OpusHead".toByteArray(Charsets.US_ASCII).copyInto(head, 0)
+        head[8] = 1 // version
+        head[9] = 2 // channel count
+        head[10] = 0x38.toByte() // pre-skip 312 samples (little-endian)
+        head[11] = 0x01
+        head[12] = 0x80.toByte() // input sample rate 48000 (little-endian)
+        head[13] = 0xBB.toByte()
+        head[18] = 0 // channel mapping family
+        return head
     }
 
     private fun buildTrack(): AudioTrack {

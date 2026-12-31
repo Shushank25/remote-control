@@ -11,6 +11,10 @@ const val AUDIO_PREFILL_FRAMES = 3
 const val AUDIO_MAX_BUFFER_FRAMES = 5
 /** Drop audio that is more than 100 ms late instead of delaying video. */
 const val AUDIO_MAX_LATENCY_MS = 100.0
+/** Opus codec delay: 312 samples at 48 kHz, in nanoseconds (csd-1). */
+const val AUDIO_PRE_SKIP_NS = 6_500_000L
+/** Opus seek pre-roll, in nanoseconds (csd-2). */
+const val AUDIO_SEEK_PRE_ROLL_NS = 80_000_000L
 
 /** Capabilities the app lists in HELLO. CAP_AUDIO only when the phone can decode Opus. */
 fun clientCapsFlags(audioSupported: Boolean): Int =
