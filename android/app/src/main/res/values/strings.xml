@@ -320,6 +320,12 @@
     <string name="cd_panel_middle">Middle mouse button</string>
     <string name="panel_private_note">Blanks the laptop screen during the session.</string>
     <string name="panel_mute_host">Mute host</string>
+    <string name="panel_audio_off">Sound: Off</string>
+    <string name="panel_audio_on">Sound: On</string>
+    <string name="panel_audio_unavailable">Sound: Not available</string>
+    <string name="panel_audio_note">Plays laptop sound on the phone.</string>
+    <string name="cd_panel_audio">Sound on or off</string>
+    <string name="toast_audio_unavailable">Sound is not available on the laptop.</string>
     <string name="panel_autolock_state">Lock on leave: %1$s</string>
     <string name="cd_panel_autolock">Lock the laptop when the session ends</string>
     <string name="cd_panel_mute_host">Send the mute key to the laptop</string>

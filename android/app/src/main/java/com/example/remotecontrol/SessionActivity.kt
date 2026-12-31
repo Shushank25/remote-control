@@ -92,6 +92,9 @@ class SessionActivity : Activity() {
     private var sessionPath: TextView? = null
     // #51: private mode switch state.
     private var privateWanted = false
+    // #137: sound switch state and last host AUDIO_STATE byte.
+    private var audioWanted = false
+    private var audioState = AUDIO_STATE_OFF
     private val mainHandler = Handler(Looper.getMainLooper())
 
     // Connection details (kept for reconnects)
@@ -424,6 +427,13 @@ class SessionActivity : Activity() {
             if (connected) session.setPrivate(privateWanted)
         }
         updatePrivateLabel()
+        findViewById<Button>(R.id.audioButton).setOnClickListener {
+            audioWanted = !audioWanted
+            audioState = if (audioWanted) AUDIO_STATE_ON else AUDIO_STATE_OFF
+            updateAudioLabel()
+            if (connected) session.setAudio(audioWanted)
+        }
+        updateAudioLabel()
         autoLockOnLeave = PairingStore.loadAutoLockOnLeave(this)
         findViewById<Button>(R.id.panelAutoLockButton).setOnClickListener {
             autoLockOnLeave = !autoLockOnLeave
@@ -557,6 +567,19 @@ class SessionActivity : Activity() {
 
     private fun updatePrivateLabel() {
         privateButton?.text = getString(if (privateWanted) R.string.key_private_on else R.string.key_private_off)
+    }
+
+    /** Text state for the sound switch: On, Off or Not available (#137). */
+    private fun updateAudioLabel() {
+        val button = findViewById<Button>(R.id.audioButton)
+        val text = if (audioState == AUDIO_STATE_UNAVAILABLE) {
+            getString(R.string.panel_audio_unavailable)
+        } else if (audioWanted) {
+            getString(R.string.panel_audio_on)
+        } else {
+            getString(R.string.panel_audio_off)
+        }
+        button.text = text
     }
 
     private fun updateAutoLockLabel() {
@@ -749,6 +772,8 @@ class SessionActivity : Activity() {
                 session.setManualQuality(qualityIndex)
                 // The host leaves private mode on disconnect; restore the switch.
                 if (privateWanted) session.setPrivate(true)
+                // Sound is off by default on the host; restore a chosen switch.
+                if (audioWanted) session.setAudio(true)
                 setPill(SessionEvent.CONNECTED)
                 showConnect(getString(R.string.connect_phase_waiting))
                 updatePathLabel()
@@ -814,6 +839,24 @@ class SessionActivity : Activity() {
                     else -> getString(R.string.power_failed, name)
                 }
                 Toast.makeText(this@SessionActivity, note, Toast.LENGTH_LONG).show()
+            }
+        }
+
+        override fun onAudioState(state: Int, reason: Int) {
+            mainHandler.post {
+                if (destroyed) return@post
+                audioState = state
+                if (state == AUDIO_STATE_UNAVAILABLE) {
+                    audioWanted = false
+                    Toast.makeText(
+                        this@SessionActivity,
+                        getString(R.string.toast_audio_unavailable),
+                        Toast.LENGTH_LONG,
+                    ).show()
+                } else if (state == AUDIO_STATE_ON) {
+                    audioWanted = true
+                }
+                updateAudioLabel()
             }
         }
 

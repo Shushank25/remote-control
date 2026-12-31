@@ -66,6 +66,9 @@ class RemoteSession(
         /** Reply to requestCaptureSize(): status 0 = ok, 1 = not supported, 2 = bad. */
         fun onCaptureSize(width: Int, height: Int, status: Int) {}
 
+        /** Host AUDIO_STATE reply or audio failure (#137): state 0 off, 1 on, 2 unavailable. */
+        fun onAudioState(state: Int, reason: Int) {}
+
         /** retryable=false means the pair was rejected (bad code/host id): do
          *  not retry, because every failed HELLO counts toward the host's
          *  lockout after 10 failures in 60 s. */
@@ -223,6 +226,21 @@ class RemoteSession(
     // Capture resolution (#259): width/height requested by the UI thread.
     @Volatile
     private var pendingCaptureSize: Pair<Int, Int>? = null
+    // Audio (#137): off by default; the panel switch asks the host.
+    @Volatile
+    var audioState = AUDIO_STATE_OFF
+        private set
+    @Volatile
+    var audioReason = AUDIO_REASON_OK
+        private set
+    @Volatile
+    private var audioWanted = false
+    @Volatile
+    private var pendingAudio: Boolean? = null
+    @Volatile
+    private var pendingAudioFailure = false
+    private val audioSupported by lazy { opusDecoderAvailable() }
+    private var audioPlayer: AudioPlayer? = null
 
     private class PendingInput(
         val payload: ByteArray,
@@ -260,6 +278,7 @@ class RemoteSession(
         } catch (_: Exception) {
         }
         decoder = null
+        stopAudioPlayer()
     }
 
     fun sendMouseMove(x: Int, y: Int) = sendInput { seq -> encodeInputMouseMove(seq, x, y) }
@@ -350,6 +369,13 @@ class RemoteSession(
      *  The reply comes to onCaptureSize(). Called from the UI thread. */
     fun requestCaptureSize(width: Int, height: Int) {
         pendingCaptureSize = Pair(width, height)
+    }
+
+    /** Turn phone sound on or off (#137). Queued for the input thread.
+     *  On sends AUDIO_CONFIG then AUDIO_STATE(1); off sends AUDIO_STATE(0). */
+    fun setAudio(on: Boolean) {
+        audioWanted = on
+        pendingAudio = on
     }
 
     /** Ask the host for a new video fps and bitrate (bits/s).
@@ -480,7 +506,10 @@ class RemoteSession(
         listener.onHandshake()
         val startNs = System.nanoTime()
         val deadline = startNs + 3_000_000_000L
-        val hello = c2h.seal(T_HELLO, packHello(CLIENT_CAPS_FLAGS, clientCodecs(hevcSupported)))
+        val hello = c2h.seal(
+            T_HELLO,
+            packHello(clientCapsFlags(audioSupported), clientCodecs(hevcSupported)),
+        )
         if (useRelay) {
             // Direct path first; the relay is the fallback when no HELLO_ACK
             // arrives within the direct timeout (1.5 s).
@@ -654,6 +683,26 @@ class RemoteSession(
                 try {
                     val (action, status) = unpackPowerResult(payload)
                     listener.onPowerResult(action, status)
+                } catch (_: Exception) {
+                }
+            }
+            T_AUDIO -> {
+                try {
+                    val frame = unpackAudio(payload)
+                    audioPlayer?.enqueue(frame, clockOffsetNs, recvNs)
+                } catch (_: Exception) {
+                }
+            }
+            T_AUDIO_STATE -> {
+                try {
+                    val (state, reason) = unpackAudioState(payload)
+                    audioState = state
+                    audioReason = reason
+                    if (state != AUDIO_STATE_ON) {
+                        if (state == AUDIO_STATE_UNAVAILABLE) audioWanted = false
+                        stopAudioPlayer()
+                    }
+                    listener.onAudioState(state, reason)
                 } catch (_: Exception) {
                 }
             }
@@ -910,6 +959,41 @@ class RemoteSession(
                 } catch (_: Exception) {
                 }
             }
+            val audioAsk = pendingAudio
+            if (audioAsk != null) {
+                pendingAudio = null
+                val capsNow = caps
+                if (audioAsk) {
+                    if (capsNow == null || (capsNow.flags and CAP_AUDIO) == 0) {
+                        listener.onAudioState(AUDIO_STATE_UNAVAILABLE, AUDIO_REASON_NOT_SUPPORTED)
+                    } else {
+                        try {
+                            sendRaw(c2h.seal(T_AUDIO_CONFIG, packAudioConfig(AUDIO_BITRATE_DEFAULT_KBPS)))
+                            sendRaw(c2h.seal(T_AUDIO_STATE, packAudioState(AUDIO_STATE_ON)))
+                            startAudioPlayer()
+                        } catch (_: Exception) {
+                        }
+                    }
+                } else {
+                    try {
+                        sendRaw(c2h.seal(T_AUDIO_STATE, packAudioState(AUDIO_STATE_OFF)))
+                    } catch (_: Exception) {
+                    }
+                    stopAudioPlayer()
+                }
+            }
+            if (pendingAudioFailure) {
+                pendingAudioFailure = false
+                stopAudioPlayer()
+                audioWanted = false
+                audioState = AUDIO_STATE_UNAVAILABLE
+                audioReason = AUDIO_REASON_NO_CODEC
+                try {
+                    sendRaw(c2h.seal(T_AUDIO_STATE, packAudioState(AUDIO_STATE_OFF)))
+                } catch (_: Exception) {
+                }
+                listener.onAudioState(AUDIO_STATE_UNAVAILABLE, AUDIO_REASON_NO_CODEC)
+            }
             val sizeAsk = pendingCaptureSize
             if (sizeAsk != null) {
                 pendingCaptureSize = null
@@ -980,6 +1064,20 @@ class RemoteSession(
             sendRaw(c2h.seal(T_STATS, payload))
         } catch (_: Exception) {
         }
+    }
+
+    @Synchronized
+    private fun startAudioPlayer() {
+        stopAudioPlayer()
+        val player = AudioPlayer { pendingAudioFailure = true }
+        audioPlayer = player
+        player.start()
+    }
+
+    @Synchronized
+    private fun stopAudioPlayer() {
+        audioPlayer?.stop()
+        audioPlayer = null
     }
 
     private fun sendRaw(datagram: ByteArray) {

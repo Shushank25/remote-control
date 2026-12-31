@@ -1,7 +1,8 @@
 # Audio streaming design
 
-Status: protocol packets, vectors, host capture and Opus encode are in place
-(#137). Android playback is next.
+Status: protocol packets, vectors, host capture and Opus encode, and Android
+MediaCodec decode with `AudioTrack` playback are in place (#137). A real phone
+audio check is pending.
 
 ## Goal
 

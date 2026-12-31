@@ -113,4 +113,12 @@ class SessionUiTest {
         assertEquals(CAPTURE_SIZE_OK, status)
         assertEquals(CAPTURE_SIZE_NOT_SUPPORTED, unpackCaptureSizeResult(byteArrayOf(0, 0, 0, 0, 1)).third)
     }
+
+    @Test
+    fun audioPanelStateFromHostByte() {
+        assertEquals(AudioPanelState.ON, SessionUi.audioPanelState(AUDIO_STATE_ON))
+        assertEquals(AudioPanelState.UNAVAILABLE, SessionUi.audioPanelState(AUDIO_STATE_UNAVAILABLE))
+        assertEquals(AudioPanelState.OFF, SessionUi.audioPanelState(AUDIO_STATE_OFF))
+        assertEquals(AudioPanelState.OFF, SessionUi.audioPanelState(9))
+    }
 }
