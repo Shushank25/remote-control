@@ -3,6 +3,7 @@
 ## 0.9.0 — unreleased
 
 ### Added
+- **Skip convert and scale on a still screen:** `Host._prepare_frame()` reuses the last converted frame when the capture returns the same object (DXGI does this while the desktop does not change). A new object or a new encoder runs the convert again. 1 test in `test_change_detection.py` (was 5); test count 304 Python. No wire change.
 - **Lock on leave live check fixes (#258):** the Android app now sends the final `POWER` lock packet on a short worker thread and waits for it before closing the socket. `onDestroy` runs on the main thread, where Android blocks UDP sends (`NetworkOnMainThreadException`). A successful connect now cancels a stale reconnect retry, and the network callback reconnects only a live session. This stops a first-handshake retry from cancelling a connected session.
 - **Adaptive FEC:** the host sends the FEC repeat and parity datagrams only while the phone reports lost frames in `T_STATS`, and for 10 s after the last report (`FEC_HOLD_S`). A clean link carries no extra datagrams. `fec_wanted()` helper; 2 tests in `test_fec.py` (was 5); test count 303 Python. No wire change.
 - **Finer rate control:** host follows a phone bitrate request from 6 % (was 10 %). When the phone sends no request but the queue delay (jitter) is 40 ms or more, the host lowers the bitrate by 25 % (max) once, until the delay drops to 20 ms or less. 2 tests in `test_feedback.py` (was 7); test count 301 Python. No wire change.

@@ -124,14 +124,14 @@ adb install -r android/app/build/outputs/apk/debug/app-debug.apk
 | `test_smoke.py` | 1 | Host CLI streams frames to a loopback client (smoke test) |
 | `test_caps.py` | 10 | Capability block in HELLO / HELLO_ACK (new and old forms), negotiation, reject reason byte, host and phone handshake |
 | `test_feedback.py` | 9 | STATS feedback packet: payload round-trip, short payload, host counters and bitrate request, 6 % change band, clamping and zero request, high queue delay lowers the bitrate once until it is low again, phone sends feedback to a new host and the host applies the bitrate, phone skips feedback when the host has no feedback flag |
-| `test_change_detection.py` | 5 | Change detection: frame compare helper (sample grid, then full compare for a small change), a static screen sends one frame then stops encoding (the screen is still grabbed), a moving screen keeps streaming, a keyframe request sends the same picture again |
+| `test_change_detection.py` | 6 | Change detection: frame compare helper (sample grid, then full compare for a small change), a static screen sends one frame then stops encoding (the screen is still grabbed), a moving screen keeps streaming, a keyframe request sends the same picture again, the prepared frame is reused when the capture returns the same object |
 | `test_rate_control.py` | 6 | Rate control: skip frame when the encode takes longer than a frame period, keyframe cooldown helper, stats report `frames_skipped`, many keyframe requests in 0.5 s give only a few forced keyframes, bitrate change keeps the same encoder object and rejects a bad value, host quality change does not rebuild the encoder |
 | `test_hevc.py` | 6 | HEVC: libx265 encode/decode roundtrip and keyframe detection, H.264 fallback for a bad HEVC encoder name, HEVC keyframe NAL types 19-21, codec pick and host codec list, Python phone gets HEVC from an auto host, H.264-only phone keeps H.264 |
 | `test_fec.py` | 7 | Video loss repair: no FEC keeps the old packet count, FEC adds a repeated last fragment and one parity datagram, parity rebuilds a lost first, middle or last fragment, a lost fragment without parity is still lost, two lost fragments are not recovered, FEC only goes out while the phone reports loss (with a 10 s hold), host turns FEC on after a loss report |
 | `test_ipv6.py` | 6 | IPv6 support (#126): dual-stack socket helpers and address format, QR payload with a bracketed IPv6 host, `[IPv6]:port` parsing, `--qr` with an IPv6 bind, host and client session over IPv6 loopback, relay over IPv6 loopback |
 | `test_window.py` | 14 | Desktop host window: code and host id format, long pairing token fits the minimum width, quality names, QR rows, state payload with the real port, D1 to D5 page HTML, bridge actions (rotate, copy, end session, pause, restart, stop), close-to-tray semantics, tray menu items with and without a window, start-at-login shortcut check |
 
-Total: 303 tests. One test skips on Windows (the non-Windows injector guard).
+Total: 304 tests. One test skips on Windows (the non-Windows injector guard).
 
 
 ### End-to-end tests over real loopback UDP
