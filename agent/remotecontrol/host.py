@@ -14,6 +14,7 @@ from typing import Optional
 
 import numpy as np
 
+from .audio import AUDIO_ENCODERS, AudioCaptureError, OpusEncoder, create_audio_capture
 from .beacon import BEACON_PORT, format_beacon, lan_mac
 from .capture import (
     CaptureSource,
@@ -53,6 +54,18 @@ from .pairing import load_or_create_pairing, read_pairing, rotate_code
 from .power import POWER_LOCK, run_power
 from .private_mode import PrivateMode
 from .protocol import (
+    AUDIO_BITRATE_DEFAULT_KBPS,
+    AUDIO_BITRATE_MAX_KBPS,
+    AUDIO_BITRATE_MIN_KBPS,
+    AUDIO_FLAG_SILENCE,
+    AUDIO_FLAG_STEREO,
+    AUDIO_REASON_NO_CAPTURE,
+    AUDIO_REASON_NO_CODEC,
+    AUDIO_REASON_NOT_SUPPORTED,
+    AUDIO_REASON_OK,
+    AUDIO_STATE_OFF,
+    AUDIO_STATE_ON,
+    AUDIO_STATE_UNAVAILABLE,
     CAP_AUDIO,
     CAP_CAPTURE_SIZE,
     CAP_FEC,
@@ -70,6 +83,9 @@ from .protocol import (
     REJECT_BAD_CODE,
     STATS_BITRATE_MAX,
     STATS_BITRATE_MIN,
+    T_AUDIO,
+    T_AUDIO_CONFIG,
+    T_AUDIO_STATE,
     T_CAPTURE_SIZE,
     T_CAPTURE_SIZE_RESULT,
     T_CLIPBOARD_DATA,
@@ -100,6 +116,8 @@ from .protocol import (
     SecureChannel,
     fragment_frame,
     negotiate_caps,
+    pack_audio,
+    pack_audio_state,
     pack_capture_size_result,
     pack_clipboard_data,
     pack_header,
@@ -111,6 +129,8 @@ from .protocol import (
     parse_hello,
     pick_codec,
     truncate_utf8,
+    unpack_audio_config,
+    unpack_audio_state,
     unpack_capture_size,
     unpack_header,
     unpack_idle,
@@ -280,11 +300,20 @@ class HostConfig:
     private_muter: Optional[object] = None
     # Clipboard backend: "auto", "win", "x11", "memory" or "none".
     clipboard: str = "auto"
+    # Audio streaming (#137): "auto" opens WASAPI loopback on the host,
+    # "none" always answers unavailable. Tests pass a fake object in
+    # audio_capture (read() -> s16le PCM frame, close()).
+    audio: str = "auto"
+    audio_capture: Optional[object] = None
+    # Opus encoder from the allowlist (libopus only).
+    audio_encoder: str = "libopus"
 
 
 class Host:
     def __init__(self, cfg: Optional[HostConfig] = None):
         self.cfg = cfg or HostConfig()
+        if self.cfg.audio_encoder not in AUDIO_ENCODERS:
+            raise ValueError(f"unknown audio encoder {self.cfg.audio_encoder!r}")
         warnings.simplefilter("ignore")
         saved_info = None
         if self.cfg.code:
@@ -430,6 +459,8 @@ class Host:
         self.clipboard_gets = 0
         self.keyframes_sent = 0
         self.feedback_packets = 0
+        self.audio_frames_sent = 0
+        self.audio_bytes_sent = 0
         self.client_feedback: Optional[dict] = None
         self._loss_seen_at: Optional[float] = None
         self._prep_raw = None
@@ -446,6 +477,13 @@ class Host:
             muter=self.cfg.private_muter,
             on_change=self._on_private_change,
         )
+        # Audio streaming (#137): off by default; the phone asks first.
+        self._audio_requested = threading.Event()
+        self._audio_running = False
+        self._audio_bitrate_kbps = AUDIO_BITRATE_DEFAULT_KBPS
+        self._audio_lock = threading.Lock()
+        self._audio_capture_obj = None
+        self._audio_encoder_obj = None
 
     # -- lifecycle ---------------------------------------------------------
     def start(self) -> None:
@@ -457,6 +495,7 @@ class Host:
             threading.Thread(target=self._input_loop, name="rc-input", daemon=True),
             threading.Thread(target=self._clipboard_loop, name="rc-clip", daemon=True),
             threading.Thread(target=self._power_loop, name="rc-power", daemon=True),
+            threading.Thread(target=self._audio_loop, name="rc-audio", daemon=True),
         ]
         if self.relay_addr is not None:
             self._threads.append(
@@ -530,6 +569,7 @@ class Host:
             self.private_mode.close()
         except Exception:
             pass
+        self._audio_requested.clear()
         self._stop.set()
         for t in self._threads:
             t.join(timeout=2.0)
@@ -585,6 +625,9 @@ class Host:
             self._connected_at = None
             self.path = None
             self._idle = False
+        self._audio_requested.clear()
+        self._audio_running = False
+        self._audio_bitrate_kbps = AUDIO_BITRATE_DEFAULT_KBPS
         self._last_frame = None
         with self._keyframe_lock:
             self._keyframe_wanted = True
@@ -731,6 +774,10 @@ class Host:
             self._deduper = InputDeduper()
             self._idle = False
             self.session_caps = session_caps
+            # A new session starts with audio off.
+            self._audio_requested.clear()
+            self._audio_running = False
+            self._audio_bitrate_kbps = AUDIO_BITRATE_DEFAULT_KBPS
             self._pending_bitrate = None
             self.path = "relay" if self._is_relay_addr(addr) else "direct"
         with self.stats_lock:
@@ -932,6 +979,10 @@ class Host:
                     )
                 else:
                     self._pending_capture_size = (width, height)
+        elif t == T_AUDIO_STATE:
+            self._on_audio_state(payload)
+        elif t == T_AUDIO_CONFIG:
+            self._on_audio_config(payload)
         # Unknown types are ignored.
 
     def _on_feedback(self, payload: bytes) -> None:
@@ -969,6 +1020,176 @@ class Host:
             self._delay_lowered = False
         elif delay_high:
             self._delay_lowered = True
+
+    # -- audio streaming (#137) --------------------------------------------
+    def _audio_capable(self) -> bool:
+        caps = self.session_caps
+        return caps is not None and bool(caps[0] & CAP_AUDIO)
+
+    def _on_audio_state(self, payload: bytes) -> None:
+        """T_AUDIO_STATE from the phone: turn audio on or off."""
+        try:
+            state, _reason = unpack_audio_state(payload)
+        except ProtocolError:
+            return
+        if not self._audio_capable():
+            if state == AUDIO_STATE_ON:
+                self._send_control(
+                    T_AUDIO_STATE,
+                    pack_audio_state(AUDIO_STATE_UNAVAILABLE, AUDIO_REASON_NOT_SUPPORTED),
+                )
+            return
+        if state == AUDIO_STATE_ON:
+            if self._audio_requested.is_set():
+                # A resent ON: answer again so the phone is not left waiting.
+                if self._audio_running:
+                    self._send_control(T_AUDIO_STATE, pack_audio_state(AUDIO_STATE_ON, AUDIO_REASON_OK))
+                return
+            self._audio_requested.set()
+        elif state == AUDIO_STATE_OFF:
+            if not self._audio_requested.is_set():
+                return
+            self._audio_requested.clear()
+            self._audio_running = False
+            self._send_control(T_AUDIO_STATE, pack_audio_state(AUDIO_STATE_OFF, AUDIO_REASON_OK))
+
+    def _on_audio_config(self, payload: bytes) -> None:
+        """T_AUDIO_CONFIG from the phone: set the Opus bitrate (stereo only)."""
+        if not self._audio_capable():
+            return
+        try:
+            kbps, channels, _reserved = unpack_audio_config(payload)
+        except ProtocolError:
+            return
+        if channels != 2:
+            return
+        kbps = max(AUDIO_BITRATE_MIN_KBPS, min(AUDIO_BITRATE_MAX_KBPS, kbps))
+        self._audio_bitrate_kbps = kbps
+
+    def _open_audio_capture(self):
+        if self.cfg.audio == "none":
+            raise AudioCaptureError("audio capture is off")
+        if self.cfg.audio_capture is not None:
+            return self.cfg.audio_capture
+        return create_audio_capture()
+
+    def _audio_send_state(self, session: Optional[int], state: int, reason: int) -> None:
+        if session is None:
+            return
+        with self._state_lock:
+            if self.session != session:
+                return
+        self._send_control(T_AUDIO_STATE, pack_audio_state(state, reason))
+
+    def _audio_fail(self, session: Optional[int], reason: int) -> None:
+        """Audio could not start or stopped; video keeps running."""
+        self._audio_requested.clear()
+        self._audio_running = False
+        self._audio_send_state(session, AUDIO_STATE_UNAVAILABLE, reason)
+        if self.cfg.verbose:
+            print(f"[host] audio unavailable (reason {reason})", flush=True)
+
+    def _audio_loop(self) -> None:
+        """Capture loopback audio and send Opus frames off the network thread."""
+        while not self._stop.is_set():
+            if not self._audio_requested.wait(0.05):
+                continue
+            if self._stop.is_set():
+                break
+            with self._state_lock:
+                session = self.session
+                caps = self.session_caps
+            if session is None or caps is None or not (caps[0] & CAP_AUDIO):
+                self._audio_fail(session, AUDIO_REASON_NOT_SUPPORTED)
+                continue
+            capture = None
+            encoder = None
+            try:
+                capture = self._open_audio_capture()
+                encoder = OpusEncoder(self._audio_bitrate_kbps, codec=self.cfg.audio_encoder)
+            except AudioCaptureError as exc:
+                if self.cfg.verbose:
+                    print(f"[host] audio capture unavailable: {exc}", flush=True)
+                if encoder is not None:
+                    encoder.close()
+                if capture is not None:
+                    capture.close()
+                self._audio_fail(session, AUDIO_REASON_NO_CAPTURE)
+                continue
+            except Exception as exc:
+                if self.cfg.verbose:
+                    print(f"[host] audio encoder unavailable: {exc}", flush=True)
+                if capture is not None:
+                    capture.close()
+                self._audio_fail(session, AUDIO_REASON_NO_CODEC)
+                continue
+            with self._audio_lock:
+                self._audio_capture_obj = capture
+                self._audio_encoder_obj = encoder
+            self._audio_running = True
+            self._audio_send_state(session, AUDIO_STATE_ON, AUDIO_REASON_OK)
+            if self.cfg.verbose:
+                print(f"[host] audio on ({encoder.bitrate_kbps} kbps)", flush=True)
+            seq = 0
+            try:
+                while not self._stop.is_set() and self._audio_requested.is_set():
+                    with self._state_lock:
+                        if self.session != session:
+                            break
+                    # Follow a bitrate change from AUDIO_CONFIG (rebuild encoder).
+                    want = self._audio_bitrate_kbps
+                    if want != encoder.bitrate_kbps:
+                        new_encoder = OpusEncoder(want, codec=self.cfg.audio_encoder)
+                        with self._audio_lock:
+                            old, self._audio_encoder_obj = self._audio_encoder_obj, new_encoder
+                        encoder = new_encoder
+                        if old is not None:
+                            old.close()
+                        if self.cfg.verbose:
+                            print(f"[host] audio bitrate {want} kbps", flush=True)
+                    cap_ns = time.monotonic_ns()
+                    pcm = capture.read()
+                    if self._idle or self._paused:
+                        # No audio while the phone has no input or host paused.
+                        continue
+                    with self._audio_lock:
+                        opus = encoder.encode(pcm)
+                    if not opus:
+                        continue
+                    seq = (seq + 1) & 0xFFFFFFFF
+                    flags = AUDIO_FLAG_STEREO
+                    if pcm.count(0) == len(pcm):
+                        flags |= AUDIO_FLAG_SILENCE
+                    payload = pack_audio(seq, cap_ns, flags, len(opus), opus)
+                    with self._state_lock:
+                        if self.session != session:
+                            break
+                        client, chan = self.client_addr, self.h2c
+                    if client is None or chan is None:
+                        break
+                    self._send_to(client, chan.seal(T_AUDIO, payload))
+                    with self.stats_lock:
+                        self.audio_frames_sent += 1
+                        self.audio_bytes_sent += len(opus)
+            except AudioCaptureError as exc:
+                if self.cfg.verbose and not self._stop.is_set():
+                    print(f"[host] audio capture stopped: {exc}", flush=True)
+                if self._audio_requested.is_set() and not self._stop.is_set():
+                    self._audio_fail(session, AUDIO_REASON_NO_CAPTURE)
+            except Exception as exc:
+                if self.cfg.verbose and not self._stop.is_set():
+                    print(f"[host] audio stopped: {exc!r}", flush=True)
+                if self._audio_requested.is_set() and not self._stop.is_set():
+                    self._audio_fail(session, AUDIO_REASON_NO_CODEC)
+            finally:
+                self._audio_running = False
+                with self._audio_lock:
+                    self._audio_capture_obj = None
+                    self._audio_encoder_obj = None
+                if encoder is not None:
+                    encoder.close()
+                if capture is not None:
+                    capture.close()
 
     # -- input injection ---------------------------------------------------
     def _input_loop(self) -> None:
@@ -1536,6 +1757,10 @@ class Host:
                     dict(self.client_feedback) if self.client_feedback else None
                 ),
                 "client_idle": self._idle,
+                "audio_active": self._audio_running,
+                "audio_bitrate_kbps": self._audio_bitrate_kbps,
+                "audio_frames_sent": self.audio_frames_sent,
+                "audio_bytes_sent": self.audio_bytes_sent,
                 "private": self.private_mode.active,
                 "path": self.path,
             }

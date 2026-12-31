@@ -122,7 +122,7 @@ adb install -r android/app/build/outputs/apk/debug/app-debug.apk
 | `test_clipboard.py` | 12 | Clipboard text limits, UTF-8-safe truncation, data round-trip and bad payloads, unavailable-clipboard reporting, host set/get and truncation, Wayland backend (`wl-copy` / `wl-paste`) selection, missing tools and calls (#132) |
 | `test_power.py` | 6 | Power action payload round-trip, unsupported-system handling, Windows action failure reporting, phone command reaching the host, host failure status and lock on disconnect (#258) |
 | `test_smoke.py` | 1 | Host CLI streams frames to a loopback client (smoke test) |
-| `test_audio.py` | 5 | Audio protocol (#137): `AUDIO` payload round-trip and bad payloads, `AUDIO_STATE` round-trip and bad state, `AUDIO_CONFIG` bitrate clamp 16..128 kbps and stereo only, `CAP_AUDIO` capability gating |
+| `test_audio.py` | 11 | Audio streaming (#137): `AUDIO` payload round-trip and bad payloads, `AUDIO_STATE` round-trip and bad state, `AUDIO_CONFIG` bitrate clamp 16..128 kbps and stereo only, `CAP_AUDIO` capability gating, host audio off by default, start sends Opus frames that decode at 48 kHz stereo and stop turns audio off, capture unavailable keeps video running, both sides must list `CAP_AUDIO`, idle pauses audio and input resumes it, raw bitrate is clamped and stereo only |
 | `test_caps.py` | 10 | Capability block in HELLO / HELLO_ACK (new and old forms), negotiation, reject reason byte, host and phone handshake |
 | `test_feedback.py` | 9 | STATS feedback packet: payload round-trip, short payload, host counters and bitrate request, 6 % change band, clamping and zero request, high queue delay lowers the bitrate once until it is low again, phone sends feedback to a new host and the host applies the bitrate, phone skips feedback when the host has no feedback flag |
 | `test_change_detection.py` | 6 | Change detection: frame compare helper (sample grid, then full compare for a small change), a static screen sends one frame then stops encoding (the screen is still grabbed), a moving screen keeps streaming, a keyframe request sends the same picture again, the prepared frame is reused when the capture returns the same object |
@@ -132,7 +132,7 @@ adb install -r android/app/build/outputs/apk/debug/app-debug.apk
 | `test_ipv6.py` | 6 | IPv6 support (#126): dual-stack socket helpers and address format, QR payload with a bracketed IPv6 host, `[IPv6]:port` parsing, `--qr` with an IPv6 bind, host and client session over IPv6 loopback, relay over IPv6 loopback |
 | `test_window.py` | 14 | Desktop host window: code and host id format, long pairing token fits the minimum width, quality names, QR rows, state payload with the real port, D1 to D5 page HTML, bridge actions (rotate, copy, end session, pause, restart, stop), close-to-tray semantics, tray menu items with and without a window, start-at-login shortcut check |
 
-Total: 309 tests. One test skips on Windows (the non-Windows injector guard).
+Total: 315 tests. One test skips on Windows (the non-Windows injector guard).
 
 
 ### End-to-end tests over real loopback UDP

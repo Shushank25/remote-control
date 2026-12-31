@@ -32,8 +32,9 @@ The host is one UDP socket; a single client session at a time. Video and input s
 | `inputs.py` | input event model, wire encoding, dedupe window |
 | `capture.py` | `synthetic`, `mss` (X11/Wayland), `dxgi` (dxcam, untested) |
 | `encoder.py` | `H264Encoder` (libx264, zero latency, long GOP), `H264Decoder` (PyAV, for the reference client) |
+| `audio.py` | host audio: WASAPI loopback capture (`soundcard`, Windows) and Opus encode (PyAV libopus, 48 kHz stereo 20 ms) |
 | `injector.py` | `RecordingInjector`, `WinSendInput` (ctypes, untested at runtime), `X11Xdotool` (untested) |
-| `host.py` | threads, handshake, video loop, input handling, cursor echo |
+| `host.py` | threads, handshake, video loop, audio loop, input handling, cursor echo |
 | `client.py` | reference phone: handshake, reassembly, decode, input acks/resends, stats |
 | `relay.py` | rendezvous + fallback forwarding, relay control message helpers |
 | `stats.py` | percentile summaries |
