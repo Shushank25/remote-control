@@ -138,6 +138,18 @@ BITRATE_STEP_MAX = 0.25
 DELAY_HIGH_MS = 40.0
 DELAY_LOW_MS = 20.0
 
+# Adaptive FEC: the parity datagram and the repeated last fragment go out
+# only while the phone reports loss, and for this many seconds after.
+FEC_HOLD_S = 10.0
+
+
+def fec_wanted(caps: Optional[int], loss_age_s: Optional[float],
+               hold_s: float = FEC_HOLD_S) -> bool:
+    """True when the phone set CAP_FEC and reported loss recently."""
+    if caps is None or not (caps & CAP_FEC):
+        return False
+    return loss_age_s is not None and loss_age_s <= hold_s
+
 
 def should_skip_frame(encode_ns: int, fps: int) -> bool:
     """True when the last encode took longer than one frame period."""
@@ -418,6 +430,7 @@ class Host:
         self.keyframes_sent = 0
         self.feedback_packets = 0
         self.client_feedback: Optional[dict] = None
+        self._loss_seen_at: Optional[float] = None
         self.input_detail = {
             "moves": 0, "left_down": 0, "left_up": 0, "right_down": 0,
             "right_up": 0, "middle_down": 0, "middle_up": 0,
@@ -935,6 +948,8 @@ class Host:
                 "rtt_ms": rtt_us / 1000.0,
                 "requested_bitrate": want,
             }
+        if lost > 0:
+            self._loss_seen_at = time.monotonic()
         jitter_ms = jitter_us / 1000.0
         delay_high = jitter_ms >= DELAY_HIGH_MS
         if want > 0:
@@ -1055,9 +1070,13 @@ class Host:
             caps = self.session_caps
         if client is None or chan is None:
             return
-        # Loss repair (#135): extra repeat + parity fragments only go to a
-        # phone that advertised CAP_FEC, so old phones see the old stream.
-        fec = bool(caps is not None and caps[0] & CAP_FEC)
+        # Loss repair (#135): extra repeat + parity fragments go to a phone
+        # that advertised CAP_FEC, and only while it reports loss (plus a
+        # short hold), so a clean link carries no extra datagrams.
+        age = None
+        if self._loss_seen_at is not None:
+            age = time.monotonic() - self._loss_seen_at
+        fec = fec_wanted(caps[0] if caps is not None else None, age)
         datagrams = fragment_frame(
             chan,
             frame_id,
