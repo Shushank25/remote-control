@@ -49,6 +49,17 @@ def _host(cap: FakeCapture) -> Host:
     return h
 
 
+def test_frames_differ_small_change_outside_sample():
+    a = np.zeros((64, 64, 3), dtype=np.uint8)
+    b = a.copy()
+    b[3, 5, 0] = 1  # not on the 8-pixel sample grid
+    assert frames_differ(a, b) is True
+    b[3, 5, 0] = 0
+    assert frames_differ(a, b) is False
+    b[0, 0, 2] = 9  # on the sample grid
+    assert frames_differ(a, b) is True
+
+
 def test_frames_differ():
     a = np.zeros((4, 4, 3), dtype=np.uint8)
     b = a.copy()
