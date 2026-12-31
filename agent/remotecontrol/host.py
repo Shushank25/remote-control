@@ -118,6 +118,7 @@ from .protocol import (
     unpack_stats,
 )
 from .relay import encode_control, parse_control
+from .stats import SampleSet
 
 # Capabilities the host supports. HELLO_ACK carries the ones both sides
 # share, so an old phone (no capability block) gets the short 7-byte ack.
@@ -166,6 +167,30 @@ CODEC_NAMES = {CODEC_H264: "h264", CODEC_HEVC: "hevc"}
 def codec_names(codecs) -> str:
     """Codec list for logs, for example "h264,hevc"."""
     return ",".join(CODEC_NAMES.get(c, str(c)) for c in codecs) or "none"
+
+
+def _stage_summary(values: deque[float]) -> dict:
+    """p50/p90/p99 of one stage over its rolling window (ms, 3 decimals)."""
+    if not values:
+        return {"n": 0}
+    s = SampleSet(list(values)).summary()
+    return {
+        "n": s["n"],
+        "p50": round(s["p50"], 3),
+        "p90": round(s["p90"], 3),
+        "p99": round(s["p99"], 3),
+    }
+
+
+def _jank_cause(capture: dict, encode: dict, fps: int) -> str:
+    """Name the stage whose p99 is over one frame period, or "none"."""
+    budget = 1000.0 / fps if fps else 33.3
+    worst, cause = budget, "none"
+    if capture.get("n") and capture["p99"] > worst:
+        worst, cause = capture["p99"], "capture"
+    if encode.get("n") and encode["p99"] > worst:
+        worst, cause = encode["p99"], "encode"
+    return cause
 
 
 @dataclass
@@ -361,6 +386,9 @@ class Host:
         self.bytes_sent = 0
         self.encode_ms_total = 0.0
         self.capture_ms_total = 0.0
+        # Rolling per-stage samples (last 300 sent frames) for p50/p90/p99.
+        self.encode_samples: deque[float] = deque(maxlen=300)
+        self.capture_samples: deque[float] = deque(maxlen=300)
         self.last_fps = 0.0
         self.inputs_applied = 0
         self.inputs_duplicate = 0
@@ -1204,8 +1232,12 @@ class Host:
             self._take_frame(self._frame_id, cap_t1, enc_t1, data, key)
 
             with self.stats_lock:
-                self.encode_ms_total += (enc_t1 - enc_t0) / 1e6
-                self.capture_ms_total += (cap_t1 - cap_t0) / 1e6
+                enc_ms = (enc_t1 - enc_t0) / 1e6
+                cap_ms = (cap_t1 - cap_t0) / 1e6
+                self.encode_ms_total += enc_ms
+                self.capture_ms_total += cap_ms
+                self.encode_samples.append(enc_ms)
+                self.capture_samples.append(cap_ms)
                 window_frames += 1
                 now = time.monotonic()
                 if now - window_start >= 1.0:
@@ -1396,6 +1428,8 @@ class Host:
     def stats_snapshot(self) -> dict:
         with self.stats_lock:
             fs = self.frames_sent
+            stage_capture = _stage_summary(self.capture_samples)
+            stage_encode = _stage_summary(self.encode_samples)
             return {
                 "frames_sent": fs,
                 "fragments_sent": self.fragments_sent,
@@ -1403,6 +1437,9 @@ class Host:
                 "fps": round(self.last_fps, 1),
                 "avg_encode_ms": round(self.encode_ms_total / fs, 3) if fs else 0.0,
                 "avg_capture_ms": round(self.capture_ms_total / fs, 3) if fs else 0.0,
+                "capture_stats": stage_capture,
+                "encode_stats": stage_encode,
+                "jank_cause": _jank_cause(stage_capture, stage_encode, self._quality_fps),
                 "keyframes_sent": self.keyframes_sent,
                 "frames_skipped": self.frames_skipped,
                 "frames_unchanged": self.frames_unchanged,
