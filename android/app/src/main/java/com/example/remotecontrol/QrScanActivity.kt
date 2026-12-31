@@ -13,7 +13,9 @@ import android.hardware.camera2.CameraDevice
 import android.hardware.camera2.CameraManager
 import android.hardware.camera2.CaptureRequest
 import android.media.ImageReader
+import android.net.Uri
 import android.os.Bundle
+import android.provider.Settings
 import android.os.Handler
 import android.os.HandlerThread
 import android.util.Size
@@ -33,6 +35,7 @@ import android.widget.TextView
 class QrScanActivity : Activity(), SurfaceHolder.Callback {
     private lateinit var previewView: SurfaceView
     private lateinit var statusText: TextView
+    private lateinit var openSettingsButton: Button
     private var cameraDevice: CameraDevice? = null
     private var captureSession: CameraCaptureSession? = null
     private var imageReader: ImageReader? = null
@@ -53,6 +56,8 @@ class QrScanActivity : Activity(), SurfaceHolder.Callback {
         previewView = findViewById(R.id.qrPreview)
         statusText = findViewById(R.id.qrStatus)
         findViewById<View>(R.id.qrBack).setOnClickListener { finish() }
+        openSettingsButton = findViewById(R.id.qrOpenSettings)
+        openSettingsButton.setOnClickListener { openAppSettings() }
         findViewById<Button>(R.id.qrCancel).setOnClickListener { finish() }
         setStatus(QrStatus.HINT, getString(R.string.qr_scan_hint))
         previewView.holder.addCallback(this)
@@ -69,6 +74,19 @@ class QrScanActivity : Activity(), SurfaceHolder.Callback {
         ))
     }
 
+    private fun showPermissionDenied() {
+        setStatus(QrStatus.PERMISSION_DENIED, getString(R.string.qr_permission_needed))
+        openSettingsButton.visibility = View.VISIBLE
+    }
+
+    private fun openAppSettings() {
+        val intent = Intent(
+            Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+            Uri.fromParts("package", packageName, null),
+        )
+        startActivity(intent)
+    }
+
     override fun onRequestPermissionsResult(
         requestCode: Int,
         permissions: Array<out String>,
@@ -77,10 +95,10 @@ class QrScanActivity : Activity(), SurfaceHolder.Callback {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         if (requestCode == 21) {
             if (grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED) {
+                openSettingsButton.visibility = View.GONE
                 maybeStartCamera()
             } else {
-                setStatus(QrStatus.PERMISSION_DENIED, getString(R.string.qr_permission_needed))
-                statusText.postDelayed({ finish() }, 2500)
+                showPermissionDenied()
             }
         }
     }
@@ -88,6 +106,14 @@ class QrScanActivity : Activity(), SurfaceHolder.Callback {
     override fun onResume() {
         super.onResume()
         startBackground()
+        if (checkSelfPermission(Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
+            if (openSettingsButton.visibility == View.VISIBLE) showPermissionDenied()
+            return
+        }
+        openSettingsButton.visibility = View.GONE
+        if (statusText.text == getString(R.string.qr_permission_needed)) {
+            setStatus(QrStatus.HINT, getString(R.string.qr_scan_hint))
+        }
         maybeStartCamera()
     }
 

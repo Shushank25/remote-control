@@ -37,6 +37,8 @@
 
 ### Fixed
 
+- **Android QR permission prompt (#178):** when the camera permission is denied, the QR scan screen no longer closes after 2.5 seconds. It stays open and shows an `Open settings` button that opens the app settings page, so the user can allow the camera and return to scan.
+
 - **Merge cleanup:** removed leftover duplicates from the `origin/main` merge: the unused `validCodeAndHost()` in `MainActivity.kt`, the extra `frameGate.onGap()` before `recoverDecoder()` in `RemoteSession.kt`, duplicate `MainForm` code-length and host-id rules (they now call `isValidCode`, `isValidHostId` and `parsePort`), a second doc comment over `FormError`, and a repeated #191 CHANGELOG entry.
 - **Android decoder waits for a keyframe after a frame gap:** `SessionUi.FrameGate`
   in `SessionUi.kt` holds the same rule as the Python decoder. After a frame
