@@ -1289,18 +1289,23 @@ class Host:
         """Switch the video fps and bitrate (same resolution) at runtime."""
         self._quality_fps = fps
         if bitrate != self._bitrate:
-            old = self.encoder
-            try:
-                self.encoder = H264Encoder(
-                    self.width, self.height, self.cfg.fps, bitrate,
-                    encoder=old.name,
-                )
+            # Change the bitrate on the open encoder first (no rebuild, no
+            # decoder reset). Rebuild only when the codec rejects the value.
+            if self.encoder.set_bitrate(bitrate):
                 self._bitrate = bitrate
-                old.close()
-            except Exception as exc:
-                if self.cfg.verbose:
-                    print(f"[host] quality change failed: {exc!r}. "
-                          "The old quality stays; try the change again.", flush=True)
+            else:
+                old = self.encoder
+                try:
+                    self.encoder = H264Encoder(
+                        self.width, self.height, self.cfg.fps, bitrate,
+                        encoder=old.name,
+                    )
+                    self._bitrate = bitrate
+                    old.close()
+                except Exception as exc:
+                    if self.cfg.verbose:
+                        print(f"[host] quality change failed: {exc!r}. "
+                              "The old quality stays; try the change again.", flush=True)
         self._last_frame = None
         with self._keyframe_lock:
             self._keyframe_wanted = True
