@@ -103,7 +103,8 @@ asks first with `AUDIO_STATE(1)` and `AUDIO_CONFIG`.
   bytes opus>`. One Opus 48 kHz stereo 20 ms frame per datagram. `host_ns` uses
   the same host clock as video `capture_ns`. Flags: bit 0 stereo, bit 1 silence.
 - `AUDIO_STATE` (both ways): `<u8 state, u8 reason>`. State 0 off, 1 on,
-  2 unavailable. Reason 0 ok, 1 no capture, 2 no codec.
+  2 unavailable. Reason 0 ok, 1 no capture, 2 no codec, 3 audio not
+  supported (the phone did not list `CAP_AUDIO`).
 - `AUDIO_CONFIG` (phone -> host): `<u16 bitrate_kbps, u8 channels, u8 reserved>`.
   The bitrate is clamped to 16..128 kbps and channels is always 2.
 

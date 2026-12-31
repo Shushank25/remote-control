@@ -1,7 +1,7 @@
 # Audio streaming design
 
-Status: protocol packets and vectors are in place (#137). Host capture and
-Android playback are next.
+Status: protocol packets, vectors, host capture and Opus encode are in place
+(#137). Android playback is next.
 
 ## Goal
 

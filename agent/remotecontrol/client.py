@@ -25,6 +25,8 @@ from .encoder import H264Decoder
 from .inputs import InputEvent, encode_input
 from .net import open_udp, resolve_host
 from .protocol import (
+    AUDIO_BITRATE_DEFAULT_KBPS,
+    AUDIO_REASON_OK,
     CAP_AUDIO,
     CAP_CAPTURE_SIZE,
     CAP_FEC,
@@ -34,6 +36,9 @@ from .protocol import (
     CODEC_HEVC,
     DEFAULT_MTU,
     HEADER_SIZE,
+    T_AUDIO,
+    T_AUDIO_CONFIG,
+    T_AUDIO_STATE,
     T_CAPTURE_SIZE,
     T_CAPTURE_SIZE_RESULT,
     T_CLIPBOARD_DATA,
@@ -62,6 +67,8 @@ from .protocol import (
     ProtocolError,
     SecureChannel,
     encode_clipboard_text,
+    pack_audio_config,
+    pack_audio_state,
     pack_capture_size,
     pack_hello,
     pack_idle,
@@ -69,6 +76,8 @@ from .protocol import (
     pack_stats,
     parse_reject_reason,
     pick_codec,
+    unpack_audio,
+    unpack_audio_state,
     unpack_capture_size_result,
     unpack_clipboard_data,
     unpack_header,
@@ -200,6 +209,11 @@ class PhoneClient:
         self.monitors = None
         # Capture size reply (#259): (width, height, status).
         self.capture_size = None
+        # Audio (#137): state reply and the last AUDIO payload.
+        self.audio_state = None
+        self.audio_packets = 0
+        self.audio_bytes = 0
+        self.last_audio = None
         self._run_start = 0.0
         self._run_frames = 0
 
@@ -404,6 +418,26 @@ class PhoneClient:
         self.monitors = None
         self.sock.sendto(self.c2h.seal(T_MONITORS, bytes([index & 0xFF])), self.host_addr)
 
+    def send_audio_state(self, state: int, reason: int = AUDIO_REASON_OK) -> None:
+        """Ask the host to turn audio on (1) or off (0)."""
+        if self.host_addr is None:
+            return
+        self.sock.sendto(
+            self.c2h.seal(T_AUDIO_STATE, pack_audio_state(state, reason)),
+            self.host_addr,
+        )
+
+    def send_audio_config(
+        self, bitrate_kbps: int = AUDIO_BITRATE_DEFAULT_KBPS, channels: int = 2
+    ) -> None:
+        """Set the audio bitrate (clamped to 16..128 kbps, stereo only)."""
+        if self.host_addr is None:
+            return
+        self.sock.sendto(
+            self.c2h.seal(T_AUDIO_CONFIG, pack_audio_config(bitrate_kbps, channels)),
+            self.host_addr,
+        )
+
     def request_capture_size(self, width: int, height: int) -> None:
         """Ask for a capture size; 0, 0 means native. Reply in capture_size."""
         self.capture_size = None
@@ -545,6 +579,20 @@ class PhoneClient:
             elif t == T_CAPTURE_SIZE_RESULT:
                 try:
                     self.capture_size = unpack_capture_size_result(payload)
+                except ProtocolError:
+                    pass
+            elif t == T_AUDIO:
+                self.stats.bytes_received += len(data)
+                try:
+                    self.last_audio = unpack_audio(payload)
+                except ProtocolError:
+                    pass
+                else:
+                    self.audio_packets += 1
+                    self.audio_bytes += len(self.last_audio[3])
+            elif t == T_AUDIO_STATE:
+                try:
+                    self.audio_state = unpack_audio_state(payload)
                 except ProtocolError:
                     pass
             elif t == T_CLIPBOARD_DATA:
