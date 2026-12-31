@@ -8,7 +8,7 @@ stream does not flip between steps.
 The steps are the same as the phone quality presets:
     Low    (20 fps, 1.5 Mbps)
     Medium (30 fps, 2.5 Mbps)
-    High   (60 fps, 4.0 Mbps)
+    High   (60 fps, 8.0 Mbps)
 
 The request goes to the host as T_QUALITY (see docs/PROTOCOL.md).
 """
@@ -21,7 +21,7 @@ from typing import Optional, Tuple
 QUALITY_STEPS: Tuple[Tuple[int, int], ...] = (
     (20, 1_500_000),
     (30, 2_500_000),
-    (60, 4_000_000),
+    (60, 8_000_000),
 )
 
 

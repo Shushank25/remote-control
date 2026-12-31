@@ -299,7 +299,7 @@ The quality presets are three fixed steps:
 |---|---:|---:|
 | Low | 20 | 1.5 Mbps |
 | Medium | 30 | 2.5 Mbps |
-| High | 60 | 4 Mbps |
+| High | 60 | 8 Mbps |
 
 No new packet type is needed: the phone asks for a step with `QUALITY`
 (0x16), as for the manual presets. The fps values divide the host's 60 Hz
