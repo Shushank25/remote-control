@@ -6,6 +6,12 @@ enum class SessionPill { CONNECTING, CONNECTED, RECONNECTING, OFFLINE }
 /** Session events that change the top bar pill. */
 enum class SessionEvent { STARTED, CONNECTED, RETRY, STOPPED }
 
+/** Pages in the session panel. */
+enum class PanelPage { DISPLAY, INPUT, SECURITY, TOOLS }
+
+/** One key and the modifiers held around it. */
+data class KeyCombo(val keysym: Int, val modifiers: Int)
+
 /** Pure session screen helpers. No Android framework, so JVM tests cover them. */
 object SessionUi {
     fun pillFor(event: SessionEvent): SessionPill = when (event) {
@@ -20,6 +26,12 @@ object SessionUi {
 
     /** True when a modifier bit is on. */
     fun modifierOn(current: Int, bit: Int): Boolean = (current and bit) != 0
+
+    /** Win+D: show the laptop desktop. */
+    fun showDesktopCombo(): KeyCombo = KeyCombo(KEY_D, MOD_SUPER)
+
+    /** Alt+Tab: switch windows on the laptop. */
+    fun switchWindowsCombo(): KeyCombo = KeyCombo(KEY_TAB, MOD_ALT)
 
     /**
      * Decoder gate for the session. A frame gap breaks the reference

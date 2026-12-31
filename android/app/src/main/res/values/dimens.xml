@@ -9,6 +9,7 @@
     <dimen name="space_6">24dp</dimen>
     <dimen name="space_8">32dp</dimen>
     <dimen name="space_10">40dp</dimen>
+    <dimen name="panel_width">320dp</dimen>
     <dimen name="radius_card">12dp</dimen>
     <dimen name="radius_input">10dp</dimen>
     <dimen name="radius_pill">999dp</dimen>

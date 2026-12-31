@@ -16,6 +16,12 @@ class SessionUiTest {
     }
 
     @Test
+    fun railCombosUseSuperAndAlt() {
+        assertEquals(KeyCombo(KEY_D, MOD_SUPER), SessionUi.showDesktopCombo())
+        assertEquals(KeyCombo(KEY_TAB, MOD_ALT), SessionUi.switchWindowsCombo())
+    }
+
+    @Test
     fun toggleSetsAndClearsOneModifier() {
         val ctrl = 1
         val alt = 2
