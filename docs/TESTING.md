@@ -119,7 +119,7 @@ adb install -r android/app/build/outputs/apk/debug/app-debug.apk
 | `test_tray.py` | 4 | Host tray state mapping (#57): state names (stopped / running / connected / paused), state to icon mapping, tooltips, and pause/resume on the host object with the `paused` stat |
 | `test_private_mode.py` | 8 | Private mode (#51): `T_PRIVATE` payload roundtrip, on/off state with fake screen blanker and muter, stop button leaves private mode, close restores screen and mute, host turns private mode on from the phone and off on disconnect |
 | `test_clipboard.py` | 12 | Clipboard text limits, UTF-8-safe truncation, data round-trip and bad payloads, unavailable-clipboard reporting, host set/get and truncation, Wayland backend (`wl-copy` / `wl-paste`) selection, missing tools and calls (#132) |
-| `test_power.py` | 5 | Power action payload round-trip, unsupported-system handling, Windows action failure reporting, phone command reaching the host and host failure status |
+| `test_power.py` | 6 | Power action payload round-trip, unsupported-system handling, Windows action failure reporting, phone command reaching the host, host failure status and lock on disconnect (#258) |
 | `test_smoke.py` | 1 | Host CLI streams frames to a loopback client (smoke test) |
 | `test_caps.py` | 10 | Capability block in HELLO / HELLO_ACK (new and old forms), negotiation, reject reason byte, host and phone handshake |
 | `test_feedback.py` | 7 | STATS feedback packet: payload round-trip, short payload, host counters and bitrate request, 10 % change band, clamping and zero request, phone sends feedback to a new host and the host applies the bitrate, phone skips feedback when the host has no feedback flag |
@@ -129,7 +129,7 @@ adb install -r android/app/build/outputs/apk/debug/app-debug.apk
 | `test_ipv6.py` | 6 | IPv6 support (#126): dual-stack socket helpers and address format, QR payload with a bracketed IPv6 host, `[IPv6]:port` parsing, `--qr` with an IPv6 bind, host and client session over IPv6 loopback, relay over IPv6 loopback |
 | `test_window.py` | 14 | Desktop host window: code and host id format, long pairing token fits the minimum width, quality names, QR rows, state payload with the real port, D1 to D5 page HTML, bridge actions (rotate, copy, end session, pause, restart, stop), close-to-tray semantics, tray menu items with and without a window, start-at-login shortcut check |
 
-Total: 285 tests. One test skips on Windows (the non-Windows injector guard).
+Total: 286 tests. One test skips on Windows (the non-Windows injector guard).
 
 
 ### End-to-end tests over real loopback UDP

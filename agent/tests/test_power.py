@@ -83,6 +83,28 @@ def test_phone_command_reaches_the_host(monkeypatch):
         h.stop()
 
 
+def test_lock_on_disconnect_locks_laptop(monkeypatch):
+    ran = []
+    monkeypatch.setattr(
+        "remotecontrol.host.run_power", lambda action: ran.append(action) or POWER_OK
+    )
+    h = Host(HostConfig(
+        port=0, capture="synthetic", injector="recording", verbose=False,
+        lan_beacon=False, lock_on_disconnect=True,
+    ))
+    try:
+        h.start()
+        c = PhoneClient("127.0.0.1", h.address[1], h.code, h.host_id.hex(), decode=False)
+        assert c.connect(3.0)
+        c.close()
+        deadline = time.monotonic() + 3.0
+        while time.monotonic() < deadline and not ran:
+            time.sleep(0.05)
+        assert ran == [POWER_LOCK]
+    finally:
+        h.stop()
+
+
 def test_host_reports_failure_status(monkeypatch):
     monkeypatch.setattr(
         "remotecontrol.host.run_power", lambda action: POWER_NOT_SUPPORTED
