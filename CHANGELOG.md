@@ -3,6 +3,7 @@
 ## 0.9.0 — unreleased
 
 ### Added
+- **Idle does not pause video:** `T_IDLE` no longer stops capture and encode on the host. Change detection already skips a still screen, so a video or download keeps streaming while the phone has no input. Input or `T_IDLE(0)` clears `client_idle`; the old keyframe on resume is gone. 5 tests in `test_idle.py` (was 4); test count 292 Python. No wire change.
 - **Capture resolution list (#259):** the Display page has a `Resolution` row with `Native`, `1080p` and `720p`. The phone sends `CAPTURE_SIZE`, gated by the new `CAP_CAPTURE_SIZE` (`0x40`) capability. The host rebuilds capture, encoder and pointer mapping, sends a keyframe, and answers `CAPTURE_SIZE_RESULT` with the new size and a status. Bad sizes and old hosts are rejected without a stream change. No new Android library.
 - **Lock on leave (#258):** new `host --lock-on-disconnect` flag locks the laptop when the phone closes the session. The Android Security page now has a `Lock on leave: On/Off` toggle. When it is on, the app asks the laptop to lock as the session ends. No wire change; it uses the existing `POWER` lock action. The lock packet is sent before the session closes, after the input thread stops, with no fixed sleep.
 - **Android mute host button (#260):** the Security page has a `Mute host` button. It sends the existing media mute key, so no wire change is needed.
