@@ -463,7 +463,15 @@
                     style="@style/KeyButton"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
+                    android:layout_marginEnd="@dimen/space_1"
                     android:text="@string/panel_page_shortcuts" />
+
+                <Button
+                    android:id="@+id/panelTabKeyboard"
+                    style="@style/KeyButton"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="@string/panel_page_keyboard" />
             </LinearLayout>
         </HorizontalScrollView>
 
@@ -743,6 +751,112 @@
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:orientation="vertical" />
+                </LinearLayout>
+
+                <!-- Keyboard page (#257) -->
+                <LinearLayout
+                    android:id="@+id/panelPageKeyboard"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical"
+                    android:visibility="gone">
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:orientation="horizontal">
+
+                        <Button
+                            android:id="@+id/kbTabText"
+                            style="@style/KeyButtonPrimary"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_marginEnd="@dimen/space_1"
+                            android:layout_weight="1"
+                            android:text="@string/kb_tab_text" />
+
+                        <Button
+                            android:id="@+id/kbTabShortcuts"
+                            style="@style/KeyButton"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_marginEnd="@dimen/space_1"
+                            android:layout_weight="1"
+                            android:text="@string/kb_tab_shortcuts" />
+
+                        <Button
+                            android:id="@+id/kbTabPc"
+                            style="@style/KeyButton"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:text="@string/kb_tab_pc" />
+                    </LinearLayout>
+
+                    <LinearLayout
+                        android:id="@+id/kbPageText"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="@dimen/space_3"
+                        android:orientation="vertical">
+
+                        <EditText
+                            android:id="@+id/kbTextInput"
+                            style="@style/Input"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:hint="@string/hint_type_text"
+                            android:inputType="text"
+                            android:singleLine="true"
+                            android:textSize="@dimen/text_body"
+                            android:contentDescription="@string/cd_text_input" />
+
+                        <Button
+                            android:id="@+id/kbSendButton"
+                            style="@style/ButtonPrimary"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="@dimen/space_2"
+                            android:text="@string/action_send"
+                            android:contentDescription="@string/cd_send" />
+                    </LinearLayout>
+
+                    <LinearLayout
+                        android:id="@+id/kbPageShortcuts"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="@dimen/space_3"
+                        android:orientation="vertical"
+                        android:visibility="gone">
+
+                        <LinearLayout
+                            android:id="@+id/kbShortcutsList"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:orientation="vertical" />
+                    </LinearLayout>
+
+                    <LinearLayout
+                        android:id="@+id/kbPagePc"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="@dimen/space_2"
+                        android:orientation="vertical"
+                        android:visibility="gone">
+
+                        <TextView
+                            style="@style/Caption"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:text="@string/kb_pc_hint" />
+
+                        <LinearLayout
+                            android:id="@+id/kbPcList"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="@dimen/space_2"
+                            android:orientation="vertical" />
+                    </LinearLayout>
                 </LinearLayout>
             </LinearLayout>
         </ScrollView>

@@ -79,7 +79,6 @@ class SessionActivity : Activity() {
     private lateinit var panelZoomText: TextView
     private var panelOpen = false
     private var fullscreenOn = true
-    private var keysShown = true
     // Step C: top bar and connection pill.
     private var sessionTopBar: View? = null
     private var sessionPill: TextView? = null
@@ -991,7 +990,7 @@ class SessionActivity : Activity() {
             if (panelOpen) closePanel() else openPanel(PanelPage.DISPLAY)
         }
         sideRail?.findViewById<Button>(R.id.railKeysButton)?.setOnClickListener {
-            toggleKeyRow()
+            if (panelOpen) showPanelPage(PanelPage.KEYBOARD) else openPanel(PanelPage.KEYBOARD)
         }
         sideRail?.findViewById<Button>(R.id.railShortcutsButton)?.setOnClickListener {
             if (panelOpen) showPanelPage(PanelPage.SHORTCUTS) else openPanel(PanelPage.SHORTCUTS)
@@ -1019,7 +1018,11 @@ class SessionActivity : Activity() {
         findViewById<Button>(R.id.panelTabShortcuts).setOnClickListener {
             showPanelPage(PanelPage.SHORTCUTS)
         }
+        findViewById<Button>(R.id.panelTabKeyboard).setOnClickListener {
+            showPanelPage(PanelPage.KEYBOARD)
+        }
         setupShortcuts()
+        setupKeyboard()
         findViewById<Button>(R.id.panelZoomOutButton).setOnClickListener {
             zoomAbout(1f / ZOOM_STEP, videoContainer.width / 2f, videoContainer.height / 2f)
         }
@@ -1035,7 +1038,11 @@ class SessionActivity : Activity() {
 
     /** Build the Windows shortcuts grid once from ShortcutAction (#256). */
     private fun setupShortcuts() {
-        val list = findViewById<LinearLayout>(R.id.panelShortcutsList)
+        populateShortcuts(findViewById(R.id.panelShortcutsList))
+        populateShortcuts(findViewById(R.id.kbShortcutsList))
+    }
+
+    private fun populateShortcuts(list: LinearLayout) {
         for (action in ShortcutAction.values()) {
             val label = getString(shortcutLabel(action))
             val button = layoutInflater.inflate(R.layout.item_key, list, false) as Button
@@ -1050,6 +1057,81 @@ class SessionActivity : Activity() {
             button.setOnClickListener { sendCombo(KeyCombo(action.keysym, action.modifiers)) }
             list.addView(button)
         }
+    }
+
+    /** Keyboard page: Text, Shortcuts and PC Keyboard tabs (#257). */
+    private fun setupKeyboard() {
+        findViewById<Button>(R.id.kbTabText).setOnClickListener { showKeyboardTab(0) }
+        findViewById<Button>(R.id.kbTabShortcuts).setOnClickListener { showKeyboardTab(1) }
+        findViewById<Button>(R.id.kbTabPc).setOnClickListener { showKeyboardTab(2) }
+        val input = findViewById<EditText>(R.id.kbTextInput)
+        findViewById<Button>(R.id.kbSendButton).setOnClickListener {
+            val text = input.text.toString()
+            if (text.isNotEmpty()) {
+                session.sendText(text)
+                input.setText("")
+            }
+        }
+        buildPcKeyboard()
+        showKeyboardTab(0)
+    }
+
+    private fun showKeyboardTab(tab: Int) {
+        val pages = intArrayOf(R.id.kbPageText, R.id.kbPageShortcuts, R.id.kbPagePc)
+        for (i in pages.indices) {
+            findViewById<View>(pages[i]).visibility = if (i == tab) View.VISIBLE else View.GONE
+        }
+        val tabs = intArrayOf(R.id.kbTabText, R.id.kbTabShortcuts, R.id.kbTabPc)
+        for (i in tabs.indices) styleChoiceButton(findViewById(tabs[i]), i == tab)
+    }
+
+    private fun buildPcKeyboard() {
+        val list = findViewById<LinearLayout>(R.id.kbPcList)
+        val rows = listOf("1234567890", "qwertyuiop", "asdfghjkl", "zxcvbnm", ".,-_/@:")
+        for (row in rows) {
+            val line = LinearLayout(this)
+            line.orientation = LinearLayout.HORIZONTAL
+            for (ch in row) {
+                val b = layoutInflater.inflate(R.layout.item_key, line, false) as Button
+                b.text = ch.toString()
+                b.contentDescription = ch.toString()
+                val lp = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+                lp.marginEnd = resources.getDimensionPixelSize(R.dimen.space_1) / 2
+                b.layoutParams = lp
+                b.setOnClickListener { sendCombo(KeyCombo(ch.code, 0)) }
+                line.addView(b)
+            }
+            list.addView(line)
+        }
+        val actions = LinearLayout(this)
+        actions.orientation = LinearLayout.HORIZONTAL
+        val actionKeys = listOf(
+            getString(R.string.action_esc) to KEY_ESCAPE,
+            getString(R.string.action_tab) to KEY_TAB,
+            getString(R.string.action_bksp) to KEY_BACKSPACE,
+            getString(R.string.action_enter) to KEY_RETURN,
+        )
+        for ((label, keysym) in actionKeys) {
+            val b = layoutInflater.inflate(R.layout.item_key, actions, false) as Button
+            b.text = label
+            b.contentDescription = label
+            val lp = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            lp.marginEnd = resources.getDimensionPixelSize(R.dimen.space_1) / 2
+            b.layoutParams = lp
+            b.setOnClickListener { sendCombo(KeyCombo(keysym, 0)) }
+            actions.addView(b)
+        }
+        list.addView(actions)
+        val space = layoutInflater.inflate(R.layout.item_key, list, false) as Button
+        space.text = getString(R.string.kb_space)
+        space.contentDescription = getString(R.string.kb_space)
+        val lp = LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+        )
+        lp.topMargin = resources.getDimensionPixelSize(R.dimen.space_1)
+        space.layoutParams = lp
+        space.setOnClickListener { sendCombo(KeyCombo(0x20, 0)) }
+        list.addView(space)
     }
 
     private fun shortcutLabel(action: ShortcutAction): Int = when (action) {
@@ -1136,6 +1218,7 @@ class SessionActivity : Activity() {
             PanelPage.SECURITY to R.id.panelPageSecurity,
             PanelPage.TOOLS to R.id.panelPageTools,
             PanelPage.SHORTCUTS to R.id.panelPageShortcuts,
+            PanelPage.KEYBOARD to R.id.panelPageKeyboard,
         )
         for ((item, id) in pages) {
             findViewById<View>(id).visibility = if (item == page) View.VISIBLE else View.GONE
@@ -1146,6 +1229,7 @@ class SessionActivity : Activity() {
             PanelPage.SECURITY to R.id.panelTabSecurity,
             PanelPage.TOOLS to R.id.panelTabTools,
             PanelPage.SHORTCUTS to R.id.panelTabShortcuts,
+            PanelPage.KEYBOARD to R.id.panelTabKeyboard,
         )
         for ((item, id) in tabs) {
             val tab = findViewById<Button>(id)
