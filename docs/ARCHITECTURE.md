@@ -48,7 +48,7 @@ The host is one UDP socket; a single client session at a time. Video and input s
 
 ### Threads and queues
 
-- **video loop**: fixed-rate deadlines (`capture_fps_timer`). For each tick: compare the grabbed frame with the last encoded frame, encode only when the screen changed (one call, one packet), fragment, send. No frame queue at all: if the loop falls behind, it re-syncs the clock instead of bursting. The only buffering is the network itself.
+- **video loop**: fixed-rate deadlines (`capture_fps_timer`). For each tick: compare the grabbed frame with the last encoded frame, encode only when the screen changed (one call, one packet), fragment, then send with the pacer: a multi-datagram frame is spread over at most 25 % of one frame period, so a burst does not fill the router queue. No frame queue at all: if the loop falls behind, it re-syncs the clock instead of bursting. The only buffering is the network itself.
 - **change detection and adaptive frame rate:** the video loop keeps a copy of the last encoded frame (`Host._last_frame`). A grabbed frame that is identical is not encoded or sent; the counter `frames_unchanged` goes up. The phone keeps the last decoded picture on screen, so the stream runs at the rate of screen change, not at the fixed fps. A forced keyframe (session start, `KEYFRAME_REQ`, pause resume), a new session, and a codec, quality or monitor change clear the saved frame, so a frame goes out at once even when the screen is still. The synthetic and `mss` captures always return a new frame; `dxgi` returns the last frame when the desktop did not change, so it now costs one compare instead of an encode and a send.
 - **net thread**: receives datagrams. Unknown session + `HELLO` -> handshake. Known session -> decrypt, then dispatch:
   - `INPUT` -> dedupe, `INPUT_ACK`, push to the input queue (bounded 2048; drops when full)
@@ -170,4 +170,4 @@ Decode call alone: 1.96 ms median. Input RTT: 0.55 ms median. So on loopback the
 
 ## Not in this prototype
 
-Hardware capture/encode, FEC/NACK for video, local cursor drawing and prediction, full NAT traversal beyond a simple direct try, audio, file transfer. Each is a planned next step.
+Hardware capture/encode, video NACK, local cursor drawing and prediction, full NAT traversal beyond a simple direct try, audio, file transfer. Each is a planned next step.
