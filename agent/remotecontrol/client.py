@@ -25,6 +25,7 @@ from .encoder import H264Decoder
 from .inputs import InputEvent, encode_input
 from .net import open_udp, resolve_host
 from .protocol import (
+    CAP_AUDIO,
     CAP_CAPTURE_SIZE,
     CAP_FEC,
     CAP_FEEDBACK,
@@ -81,7 +82,7 @@ from .stats import SessionStats
 # Capabilities the reference phone advertises in HELLO.
 # CAP_FEC: the phone can rebuild one lost video fragment from the host's
 # repeat and parity datagrams (#135).
-CLIENT_CAPS_FLAGS = CAP_FEEDBACK | CAP_REJECT_REASON | CAP_FEC | CAP_CAPTURE_SIZE
+CLIENT_CAPS_FLAGS = CAP_FEEDBACK | CAP_REJECT_REASON | CAP_AUDIO | CAP_FEC | CAP_CAPTURE_SIZE
 # The Python phone can decode HEVC too. Phones that cannot (Android today)
 # send H.264 only and the host keeps H.264 for them.
 CLIENT_CODECS = (CODEC_H264, CODEC_HEVC)
