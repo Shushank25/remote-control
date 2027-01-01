@@ -32,7 +32,7 @@ local network or Tailscale.
 - **Auto-reconnect:** the phone reconnects after a network change or a host
   restart. A rejected pairing code stops at once.
 - **Quality presets:** Low (20 fps, 1.5 Mbps), Med (30 fps, 2.5 Mbps) and
-  High (60 fps, 4 Mbps).
+  High (60 fps, 8 Mbps).
 - **Wake laptop:** start the host from the phone with an encrypted wake request
   (LAN or Tailscale). An optional LAN wake-up packet can wake the laptop from
   sleep or hibernate.
@@ -442,7 +442,7 @@ Report a security issue privately as described in [SECURITY.md](SECURITY.md).
 | Wake helper does not answer after a helper port change | A running helper without `--port` moves to the saved `helper_port` within a second. If you started it with `helper --port N`, it stays on N; restart it without `--port`. `helper_port` `0` means helper off: run `pairing --helper-port 47822`. |
 | Host exits at once | Another host is already running. The instance lock allows one host per user. |
 | Host does not start after login | Check `%LOCALAPPDATA%\RemoteControl\host.log`. Run `scripts/setup_windows.ps1` again to rebuild the Startup shortcut and the Python environment. |
-| Host window does not open | The window needs `pywebview` and the Microsoft Edge WebView2 Runtime. Run `python -m pip install -r agent/requirements.txt` from the repository root to install `pywebview`. Start the host from a terminal: if `pywebview` is missing, the line `[host] window not available: ...` shows there. Check that you did not pass `--no-window` or `--no-tray`, and that `RC_NO_WINDOW` is not `1`. |
+| Host window does not open | The window needs `pywebview` and the Microsoft Edge WebView2 Runtime. Run `python -m pip install -r agent/requirements.txt` from the repository root to install `pywebview`. Start the host from a terminal: if `pywebview` is missing, the line `[host] window not available: ...` shows there and in `%LOCALAPPDATA%\RemoteControl\host.log`. Check that you did not pass `--no-window` or `--no-tray`, and that `RC_NO_WINDOW` is not `1`. |
 | Host or helper stops while the laptop is on | Windows may be sleeping, or the host or helper may have stopped. See [Host or helper stops often](docs/TROUBLESHOOTING.md#host-or-helper-stops-often) for AC power settings and the optional watchdog task. |
 | No video, black screen | Use the High preset, check `%LOCALAPPDATA%\RemoteControl\host.log`, and make sure the phone is on 5 GHz Wi-Fi for best results. |
 
@@ -456,6 +456,7 @@ Report a security issue privately as described in [SECURITY.md](SECURITY.md).
 - [Wake-on-LAN plan](docs/WAKE_PLAN.md)
 - [Frequently asked questions](docs/FAQ.md)
 - [Roadmap](docs/ROADMAP.md)
+- [Windows service design (issue #29)](docs/SERVICE_DESIGN.md)
 
 ## Contributing
 

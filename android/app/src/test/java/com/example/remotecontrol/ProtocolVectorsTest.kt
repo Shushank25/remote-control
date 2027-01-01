@@ -277,6 +277,35 @@ class ProtocolVectorsTest {
     }
 
     @Test
+    fun audioVectorsMatchPython() {
+        val opus = byteArrayOf(0xF8.toByte(), 0xFF.toByte(), 0xFE.toByte(), 0x01)
+        val frame = packAudio(7, 1_797_000_000_000_000_000L, AUDIO_FLAG_STEREO or AUDIO_FLAG_SILENCE, opus)
+        assertEquals(hexString("audio_frame"), frame.toHex())
+        val parsed = unpackAudio(hex("audio_frame"))
+        assertEquals(7, parsed.seq)
+        assertEquals(1_797_000_000_000_000_000L, parsed.hostNs)
+        assertEquals(AUDIO_FLAG_STEREO or AUDIO_FLAG_SILENCE, parsed.flags)
+        assertArrayEquals(opus, parsed.opus)
+        assertEquals(hexString("audio_state_off"), packAudioState(AUDIO_STATE_OFF).toHex())
+        assertEquals(hexString("audio_state_on"), packAudioState(AUDIO_STATE_ON).toHex())
+        assertEquals(
+            hexString("audio_state_unavailable"),
+            packAudioState(AUDIO_STATE_UNAVAILABLE, AUDIO_REASON_NO_CAPTURE).toHex(),
+        )
+        assertEquals(
+            AUDIO_STATE_UNAVAILABLE to AUDIO_REASON_NO_CAPTURE,
+            unpackAudioState(hex("audio_state_unavailable")),
+        )
+        assertEquals(hexString("audio_config_default"), packAudioConfig(64).toHex())
+        assertEquals(hexString("audio_config_clamped_low"), packAudioConfig(1).toHex())
+        assertEquals(hexString("audio_config_clamped_high"), packAudioConfig(999).toHex())
+        assertEquals(
+            Triple(64, 2, 0),
+            unpackAudioConfig(hex("audio_config_default")),
+        )
+    }
+
+    @Test
     fun hostClockConvertedToClientClock() {
         // Client booted at t=1000 s, host at t=7000 s: offset = +6000 s.
         val offset = 6_000_000_000_000L

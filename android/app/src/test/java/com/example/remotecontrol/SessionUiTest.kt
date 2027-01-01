@@ -2,6 +2,7 @@ package com.example.remotecontrol
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -13,6 +14,42 @@ class SessionUiTest {
         assertEquals(SessionPill.CONNECTED, SessionUi.pillFor(SessionEvent.CONNECTED))
         assertEquals(SessionPill.RECONNECTING, SessionUi.pillFor(SessionEvent.RETRY))
         assertEquals(SessionPill.OFFLINE, SessionUi.pillFor(SessionEvent.STOPPED))
+    }
+
+    @Test
+    fun railCombosUseSuperAndAlt() {
+        assertEquals(KeyCombo(KEY_D, MOD_SUPER), SessionUi.showDesktopCombo())
+        assertEquals(KeyCombo(KEY_TAB, MOD_ALT), SessionUi.switchWindowsCombo())
+    }
+
+    @Test
+    fun lockOnLeaveNeedsToggleAndConnection() {
+        assertTrue(SessionUi.shouldLockOnLeave(true, true))
+        assertFalse(SessionUi.shouldLockOnLeave(false, true))
+        assertFalse(SessionUi.shouldLockOnLeave(true, false))
+        assertEquals(POWER_LOCK, SessionUi.lockActionOnClose(true, true))
+        assertNull(SessionUi.lockActionOnClose(false, true))
+        assertNull(SessionUi.lockActionOnClose(true, false))
+    }
+
+    @Test
+    fun shortcutActionsUseTheRightCombos() {
+        assertEquals(13, ShortcutAction.values().size)
+        assertEquals(KeyCombo(KEY_C, MOD_CTRL), KeyCombo(ShortcutAction.COPY.keysym, ShortcutAction.COPY.modifiers))
+        assertEquals(KeyCombo(KEY_D, MOD_SUPER), KeyCombo(ShortcutAction.DESKTOP.keysym, ShortcutAction.DESKTOP.modifiers))
+        assertEquals(KeyCombo(KEY_TAB, MOD_ALT), KeyCombo(ShortcutAction.SWITCH_WINDOWS.keysym, ShortcutAction.SWITCH_WINDOWS.modifiers))
+        assertEquals(KeyCombo(KEY_L, MOD_SUPER), KeyCombo(ShortcutAction.LOCK_SCREEN.keysym, ShortcutAction.LOCK_SCREEN.modifiers))
+        assertEquals(KeyCombo(KEY_F4, MOD_ALT), KeyCombo(ShortcutAction.CLOSE_WINDOW.keysym, ShortcutAction.CLOSE_WINDOW.modifiers))
+        assertEquals(KeyCombo(KEY_S, MOD_SUPER or MOD_SHIFT), KeyCombo(ShortcutAction.SCREEN_SNIP.keysym, ShortcutAction.SCREEN_SNIP.modifiers))
+        assertEquals(KeyCombo(KEY_SUPER_L, 0), KeyCombo(ShortcutAction.START.keysym, ShortcutAction.START.modifiers))
+    }
+
+    @Test
+    fun frameRateMapsToQualityPreset() {
+        assertEquals(0, SessionUi.presetForFps(20))
+        assertEquals(1, SessionUi.presetForFps(30))
+        assertEquals(2, SessionUi.presetForFps(60))
+        assertEquals(-1, SessionUi.presetForFps(45))
     }
 
     @Test
@@ -63,5 +100,25 @@ class SessionUiTest {
         assertTrue(gate.shouldSubmit(true))
         assertFalse(gate.waitingKey)
         assertTrue(gate.shouldSubmit(false))
+    }
+
+    @Test
+    fun captureSizePackAndResultRoundTrip() {
+        assertEquals(4, packCaptureSize(1920, 0).size)
+        assertEquals(4, packCaptureSize(1280, 720).size)
+        val result = byteArrayOf(0x00, 0x05, 0xD0.toByte(), 0x02, 0x00)
+        val (w, h, status) = unpackCaptureSizeResult(result)
+        assertEquals(1280, w)
+        assertEquals(720, h)
+        assertEquals(CAPTURE_SIZE_OK, status)
+        assertEquals(CAPTURE_SIZE_NOT_SUPPORTED, unpackCaptureSizeResult(byteArrayOf(0, 0, 0, 0, 1)).third)
+    }
+
+    @Test
+    fun audioPanelStateFromHostByte() {
+        assertEquals(AudioPanelState.ON, SessionUi.audioPanelState(AUDIO_STATE_ON))
+        assertEquals(AudioPanelState.UNAVAILABLE, SessionUi.audioPanelState(AUDIO_STATE_UNAVAILABLE))
+        assertEquals(AudioPanelState.OFF, SessionUi.audioPanelState(AUDIO_STATE_OFF))
+        assertEquals(AudioPanelState.OFF, SessionUi.audioPanelState(9))
     }
 }

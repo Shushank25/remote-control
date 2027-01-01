@@ -281,6 +281,22 @@ class H264Encoder:
     def force_keyframe(self) -> None:
         self._force_key = True
 
+    def set_bitrate(self, bitrate: int) -> bool:
+        """Change the target bitrate on the open encoder, with no rebuild.
+
+        Both libx264 and libx265 read ``bit_rate`` on each frame. Returns
+        False when the codec is closed or rejects the new value.
+        """
+        codec = self.codec
+        if codec is None or bitrate <= 0:
+            return False
+        try:
+            codec.bit_rate = bitrate
+        except Exception:
+            return False
+        self.bitrate = bitrate
+        return True
+
     def prepare(self, frame_bgr: np.ndarray) -> np.ndarray:
         """Convert a BGR frame to the form this encoder wants.
 

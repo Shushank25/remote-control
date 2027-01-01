@@ -14,7 +14,7 @@ import kotlin.math.max
 const val INPUT_RESEND_MIN_NS = 30_000_000L
 
 /** Capabilities the app advertises in HELLO: feedback, reject reason and FEC. */
-const val CLIENT_CAPS_FLAGS = CAP_FEEDBACK or CAP_REJECT_REASON or CAP_FEC
+const val CLIENT_CAPS_FLAGS = CAP_FEEDBACK or CAP_REJECT_REASON or CAP_AUDIO or CAP_FEC or CAP_CAPTURE_SIZE
 
 fun inputResendNs(pingMs: Double): Long {
     if (pingMs.isNaN() || pingMs <= 0.0) return INPUT_RESEND_MIN_NS
@@ -62,6 +62,12 @@ class RemoteSession(
         fun onPowerResult(action: Int, status: Int)
         /** Reply to requestMonitors() or selectMonitor(): current index and list. */
         fun onMonitors(current: Int, monitors: List<MonitorInfo>)
+
+        /** Reply to requestCaptureSize(): status 0 = ok, 1 = not supported, 2 = bad. */
+        fun onCaptureSize(width: Int, height: Int, status: Int) {}
+
+        /** Host AUDIO_STATE reply or audio failure (#137): state 0 off, 1 on, 2 unavailable. */
+        fun onAudioState(state: Int, reason: Int) {}
 
         /** retryable=false means the pair was rejected (bad code/host id): do
          *  not retry, because every failed HELLO counts toward the host's
@@ -217,6 +223,24 @@ class RemoteSession(
     private var pendingMonitorsList = false
     @Volatile
     private var pendingMonitorSelect: Int? = null
+    // Capture resolution (#259): width/height requested by the UI thread.
+    @Volatile
+    private var pendingCaptureSize: Pair<Int, Int>? = null
+    // Audio (#137): off by default; the panel switch asks the host.
+    @Volatile
+    var audioState = AUDIO_STATE_OFF
+        private set
+    @Volatile
+    var audioReason = AUDIO_REASON_OK
+        private set
+    @Volatile
+    private var audioWanted = false
+    @Volatile
+    private var pendingAudio: Boolean? = null
+    @Volatile
+    private var pendingAudioFailure = false
+    private val audioSupported by lazy { opusDecoderAvailable() }
+    private var audioPlayer: AudioPlayer? = null
 
     private class PendingInput(
         val payload: ByteArray,
@@ -254,6 +278,7 @@ class RemoteSession(
         } catch (_: Exception) {
         }
         decoder = null
+        stopAudioPlayer()
     }
 
     fun sendMouseMove(x: Int, y: Int) = sendInput { seq -> encodeInputMouseMove(seq, x, y) }
@@ -300,6 +325,34 @@ class RemoteSession(
         pendingPower = action
     }
 
+    /** Send a power action now, before the session closes (#258).
+     *  Stops the input thread first, so only this thread seals with c2h. */
+    fun sendPowerBeforeClose(action: Int) {
+        val t = inputThread
+        if (t != null && t !== Thread.currentThread()) {
+            t.interrupt()
+            try {
+                t.join(300)
+            } catch (_: InterruptedException) {
+            }
+        }
+        if (!keysReady) return
+        // onDestroy runs on the main thread, where Android blocks UDP sends
+        // (NetworkOnMainThreadException). Send on a short worker and wait for
+        // it, so the packet leaves before stop() closes the socket (#258).
+        val sender = Thread({
+            try {
+                sendRaw(c2h.seal(T_POWER, packPower(action)))
+            } catch (_: Exception) {
+            }
+        }, "rc-power-close")
+        sender.start()
+        try {
+            sender.join(400)
+        } catch (_: InterruptedException) {
+        }
+    }
+
     /** Ask the host for its monitor list. The reply comes to onMonitors().
      *  Called from the UI thread: queued for the input thread. */
     fun requestMonitors() {
@@ -310,6 +363,19 @@ class RemoteSession(
      *  and the next keyframe has the new size. Called from the UI thread. */
     fun selectMonitor(index: Int) {
         pendingMonitorSelect = index
+    }
+
+    /** Ask the host for a capture size in pixels. 0, 0 means native size.
+     *  The reply comes to onCaptureSize(). Called from the UI thread. */
+    fun requestCaptureSize(width: Int, height: Int) {
+        pendingCaptureSize = Pair(width, height)
+    }
+
+    /** Turn phone sound on or off (#137). Queued for the input thread.
+     *  On sends AUDIO_CONFIG then AUDIO_STATE(1); off sends AUDIO_STATE(0). */
+    fun setAudio(on: Boolean) {
+        audioWanted = on
+        pendingAudio = on
     }
 
     /** Ask the host for a new video fps and bitrate (bits/s).
@@ -348,6 +414,8 @@ class RemoteSession(
         framesDropped = framesDropped,
         decodeP50Ms = synchronized(decodeMs) { percentile(decodeMs, 50.0) },
         e2eP50Ms = synchronized(e2eMs) { percentile(e2eMs, 50.0) },
+        decodeP99Ms = synchronized(decodeMs) { percentile(decodeMs, 99.0) },
+        e2eP99Ms = synchronized(e2eMs) { percentile(e2eMs, 99.0) },
         inputLost = inputLost,
         keyframes = keyframesReceived,
         decoderErrors = decodeErrors,
@@ -438,7 +506,10 @@ class RemoteSession(
         listener.onHandshake()
         val startNs = System.nanoTime()
         val deadline = startNs + 3_000_000_000L
-        val hello = c2h.seal(T_HELLO, packHello(CLIENT_CAPS_FLAGS, clientCodecs(hevcSupported)))
+        val hello = c2h.seal(
+            T_HELLO,
+            packHello(clientCapsFlags(audioSupported), clientCodecs(hevcSupported)),
+        )
         if (useRelay) {
             // Direct path first; the relay is the fallback when no HELLO_ACK
             // arrives within the direct timeout (1.5 s).
@@ -492,7 +563,7 @@ class RemoteSession(
                     return
                 }
             }
-            decoder = H264Decoder(surface, screenWidth, screenHeight, videoCodec)
+            decoder = H264Decoder(surface, screenWidth, screenHeight, videoCodec, screenFps)
             lastVideoNs = System.nanoTime()
             lastInputNs = System.nanoTime()
             idle = false
@@ -615,6 +686,40 @@ class RemoteSession(
                 } catch (_: Exception) {
                 }
             }
+            T_AUDIO -> {
+                try {
+                    val frame = unpackAudio(payload)
+                    audioPlayer?.enqueue(frame, clockOffsetNs, recvNs)
+                } catch (_: Exception) {
+                }
+            }
+            T_AUDIO_STATE -> {
+                try {
+                    val (state, reason) = unpackAudioState(payload)
+                    audioState = state
+                    audioReason = reason
+                    if (state != AUDIO_STATE_ON) {
+                        if (state == AUDIO_STATE_UNAVAILABLE) audioWanted = false
+                        stopAudioPlayer()
+                    }
+                    listener.onAudioState(state, reason)
+                } catch (_: Exception) {
+                }
+            }
+            T_CAPTURE_SIZE_RESULT -> {
+                try {
+                    val (width, height, status) = unpackCaptureSizeResult(payload)
+                    if (status == CAPTURE_SIZE_OK && width > 0 && height > 0) {
+                        if (width != screenWidth || height != screenHeight) {
+                            screenWidth = width
+                            screenHeight = height
+                            recoverDecoder()
+                        }
+                    }
+                    listener.onCaptureSize(width, height, status)
+                } catch (_: Exception) {
+                }
+            }
             T_MONITORS_RESULT -> {
                 try {
                     val (current, monitors) = unpackMonitorsResult(payload)
@@ -710,7 +815,7 @@ class RemoteSession(
         } catch (_: Exception) {
         }
         decoder = try {
-            H264Decoder(surface, screenWidth, screenHeight, videoCodec)
+            H264Decoder(surface, screenWidth, screenHeight, videoCodec, screenFps)
         } catch (_: Exception) {
             null
         }
@@ -854,6 +959,54 @@ class RemoteSession(
                 } catch (_: Exception) {
                 }
             }
+            val audioAsk = pendingAudio
+            if (audioAsk != null) {
+                pendingAudio = null
+                val capsNow = caps
+                if (audioAsk) {
+                    if (capsNow == null || (capsNow.flags and CAP_AUDIO) == 0) {
+                        listener.onAudioState(AUDIO_STATE_UNAVAILABLE, AUDIO_REASON_NOT_SUPPORTED)
+                    } else {
+                        try {
+                            sendRaw(c2h.seal(T_AUDIO_CONFIG, packAudioConfig(AUDIO_BITRATE_DEFAULT_KBPS)))
+                            sendRaw(c2h.seal(T_AUDIO_STATE, packAudioState(AUDIO_STATE_ON)))
+                            startAudioPlayer()
+                        } catch (_: Exception) {
+                        }
+                    }
+                } else {
+                    try {
+                        sendRaw(c2h.seal(T_AUDIO_STATE, packAudioState(AUDIO_STATE_OFF)))
+                    } catch (_: Exception) {
+                    }
+                    stopAudioPlayer()
+                }
+            }
+            if (pendingAudioFailure) {
+                pendingAudioFailure = false
+                stopAudioPlayer()
+                audioWanted = false
+                audioState = AUDIO_STATE_UNAVAILABLE
+                audioReason = AUDIO_REASON_NO_CODEC
+                try {
+                    sendRaw(c2h.seal(T_AUDIO_STATE, packAudioState(AUDIO_STATE_OFF)))
+                } catch (_: Exception) {
+                }
+                listener.onAudioState(AUDIO_STATE_UNAVAILABLE, AUDIO_REASON_NO_CODEC)
+            }
+            val sizeAsk = pendingCaptureSize
+            if (sizeAsk != null) {
+                pendingCaptureSize = null
+                val capsNow = caps
+                if (capsNow != null && (capsNow.flags and CAP_CAPTURE_SIZE) != 0) {
+                    try {
+                        sendRaw(c2h.seal(T_CAPTURE_SIZE, packCaptureSize(sizeAsk.first, sizeAsk.second)))
+                    } catch (_: Exception) {
+                    }
+                } else {
+                    listener.onCaptureSize(0, 0, CAPTURE_SIZE_NOT_SUPPORTED)
+                }
+            }
             val now = System.nanoTime()
             if (!idle && lastInputNs > 0 && now - lastInputNs > idleAfterNs) {
                 sendIdle(true)
@@ -913,6 +1066,20 @@ class RemoteSession(
         }
     }
 
+    @Synchronized
+    private fun startAudioPlayer() {
+        stopAudioPlayer()
+        val player = AudioPlayer { pendingAudioFailure = true }
+        audioPlayer = player
+        player.start()
+    }
+
+    @Synchronized
+    private fun stopAudioPlayer() {
+        audioPlayer?.stop()
+        audioPlayer = null
+    }
+
     private fun sendRaw(datagram: ByteArray) {
         synchronized(socket) {
             socket.send(DatagramPacket(datagram, datagram.size, targetSocket))
@@ -934,6 +1101,10 @@ class RemoteSession(
         statsStartNs = now
         val decP50 = synchronized(decodeMs) { percentile(decodeMs, 50.0) }
         val e2eP50 = synchronized(e2eMs) { percentile(e2eMs, 50.0) }
+        val decP90 = synchronized(decodeMs) { percentile(decodeMs, 90.0) }
+        val decP99 = synchronized(decodeMs) { percentile(decodeMs, 99.0) }
+        val e2eP90 = synchronized(e2eMs) { percentile(e2eMs, 90.0) }
+        val e2eP99 = synchronized(e2eMs) { percentile(e2eMs, 99.0) }
         val rttP50 = synchronized(inputRttMs) { percentile(inputRttMs, 50.0) }
         val text = buildString {
             append("%.1f fps  %.0f kbps  drop %d  kf %d/%d\n".format(fps, kbps, framesDropped, keyframesReceived, keyframeRequests))
