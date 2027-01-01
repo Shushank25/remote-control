@@ -37,6 +37,7 @@ class SampleSet:
             "n": len(s),
             "avg": sum(s) / len(s),
             "p50": percentile(s, 0.50),
+            "p90": percentile(s, 0.90),
             "p95": percentile(s, 0.95),
             "p99": percentile(s, 0.99),
             "min": s[0],
@@ -49,7 +50,8 @@ class SampleSet:
             return "n=0"
         return (
             f"n={summary['n']} avg={summary['avg']:.{digits}f}{unit} "
-            f"p50={summary['p50']:.{digits}f}{unit} p95={summary['p95']:.{digits}f}{unit} "
+            f"p50={summary['p50']:.{digits}f}{unit} p90={summary['p90']:.{digits}f}{unit} "
+            f"p95={summary['p95']:.{digits}f}{unit} "
             f"p99={summary['p99']:.{digits}f}{unit} min={summary['min']:.{digits}f}{unit} "
             f"max={summary['max']:.{digits}f}{unit}"
         )

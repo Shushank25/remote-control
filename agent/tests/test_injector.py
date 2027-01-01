@@ -116,6 +116,22 @@ def test_win_and_f_keys_map_to_keysyms_and_vks():
     assert key_sequence(0x7A, False, 0, MODIFIER_VKS) == [(0x7A, True)]
 
 
+def test_windows_shortcut_combos():
+    # #256: combos used by the shortcuts page map to the right modifier strokes.
+    vk = build_vk_map()
+    # Win+D: Super down, D down / D up, Super up.
+    assert key_sequence(vk[ord("d")], True, MOD_SUPER, MODIFIER_VKS) == [(0x5B, False), (0x44, False)]
+    assert key_sequence(vk[ord("d")], False, MOD_SUPER, MODIFIER_VKS) == [(0x44, True), (0x5B, True)]
+    # Win+L: lock screen.
+    assert key_sequence(vk[ord("l")], True, MOD_SUPER, MODIFIER_VKS) == [(0x5B, False), (0x4C, False)]
+    # Win+Shift+S: screen snip.
+    assert key_sequence(vk[ord("s")], True, MOD_SUPER | MOD_SHIFT, MODIFIER_VKS) == [
+        (0x10, False), (0x5B, False), (0x53, False)
+    ]
+    # Alt+F4: close window.
+    assert key_sequence(vk[0xFFC1], False, MOD_ALT, MODIFIER_VKS) == [(0x73, True), (0x12, True)]
+
+
 def test_create_injector_unknown_backend():
     with pytest.raises(ValueError):
         create_injector("nope")

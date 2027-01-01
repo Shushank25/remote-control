@@ -69,12 +69,32 @@ class SessionActivity : Activity() {
     private var zoomShown = 100
     private lateinit var session: RemoteSession
     private var qualityButton: Button? = null
+    // #177: full stats text for the report dialog; the overlay shows two short lines.
+    private var fullStats = ""
     private var privateButton: Button? = null
+    // #254: right rail and the panel sheet with four pages.
+    private var sideRail: View? = null
+    private var panelSheet: View? = null
+    private var panelScrim: View? = null
+    private lateinit var panelZoomText: TextView
+    private var panelOpen = false
+    private var fullscreenOn = true
+    private var autoLockOnLeave = false
     // Step C: top bar and connection pill.
     private var sessionTopBar: View? = null
     private var sessionPill: TextView? = null
+    // #183: connecting overlay with the laptop name, phase text and Retry.
+    private lateinit var connectOverlay: View
+    private lateinit var connectProgress: View
+    private lateinit var connectName: TextView
+    private lateinit var connectMessage: TextView
+    private lateinit var connectRetry: Button
+    private var sessionPath: TextView? = null
     // #51: private mode switch state.
     private var privateWanted = false
+    // #137: sound switch state and last host AUDIO_STATE byte.
+    private var audioWanted = false
+    private var audioState = AUDIO_STATE_OFF
     private val mainHandler = Handler(Looper.getMainLooper())
 
     // Connection details (kept for reconnects)
@@ -149,7 +169,10 @@ class SessionActivity : Activity() {
         override fun onAvailable(network: Network) {
             // Wi-Fi <-> mobile data <-> VPN change: the old socket is dead.
             mainHandler.post {
-                if (!destroyed && sessionStarted && !pairingRejected) {
+                // Only a live session is moved to the new network. At start the
+                // callback fires at once, while the first handshake is running;
+                // that retry would cancel the good session that follows (#258).
+                if (!destroyed && sessionStarted && !pairingRejected && connected) {
                     reconnectAttempt = 0
                     reconnectNow()
                 }
@@ -194,9 +217,25 @@ class SessionActivity : Activity() {
         statsText = findViewById(R.id.statsText)
         textInput = findViewById(R.id.textInput)
         zoomText = findViewById(R.id.zoomText)
+        panelZoomText = findViewById(R.id.panelZoomText)
+        sideRail = findViewById(R.id.sideRail)
+        panelSheet = findViewById(R.id.panelSheet)
+        panelScrim = findViewById(R.id.panelScrim)
         dragMarker = findViewById(R.id.dragMarker)
         sessionTopBar = findViewById(R.id.sessionTopBar)
         sessionPill = findViewById(R.id.sessionPill)
+        connectOverlay = findViewById(R.id.connectOverlay)
+        connectProgress = findViewById(R.id.connectProgress)
+        connectName = findViewById(R.id.connectName)
+        connectMessage = findViewById(R.id.connectMessage)
+        connectRetry = findViewById(R.id.connectRetry)
+        connectRetry.setOnClickListener {
+            pairingRejected = false
+            reconnectAttempt = 0
+            startKeepAlive()
+            reconnectNow()
+        }
+        sessionPath = findViewById(R.id.sessionPath)
 
         host = intent.getStringExtra("host") ?: ""
         port = intent.getIntExtra("port", 47800)
@@ -213,8 +252,9 @@ class SessionActivity : Activity() {
             if (active != null) laptopLabel = laptopName(active)
         } catch (_: Exception) {
         }
-        findViewById<TextView>(R.id.sessionName).text =
-            laptopLabel.ifBlank { getString(R.string.app_name) }
+        val laptopTitle = laptopLabel.ifBlank { getString(R.string.app_name) }
+        findViewById<TextView>(R.id.sessionName).text = laptopTitle
+        connectName.text = laptopTitle
 
         // Keep the video centred and letterboxed to the desktop aspect ratio.
         videoContainer.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> fitVideo() }
@@ -222,7 +262,7 @@ class SessionActivity : Activity() {
         try {
             session = createSession()
         } catch (e: Exception) {
-            statsText.text = getString(R.string.status_bad_settings, e.message.orEmpty())
+            showConnect(getString(R.string.status_bad_settings, e.message.orEmpty()), error = true)
             return
         }
 
@@ -290,6 +330,7 @@ class SessionActivity : Activity() {
             }
         }
         buildKeyRow()
+        setupRailAndPanel()
         // Paste: copy the phone clipboard text to the laptop clipboard.
         findViewById<Button>(R.id.pasteButton).setOnClickListener {
             val cm = getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
@@ -386,19 +427,31 @@ class SessionActivity : Activity() {
             if (connected) session.setPrivate(privateWanted)
         }
         updatePrivateLabel()
+        findViewById<Button>(R.id.audioButton).setOnClickListener {
+            audioWanted = !audioWanted
+            audioState = if (audioWanted) AUDIO_STATE_ON else AUDIO_STATE_OFF
+            updateAudioLabel()
+            if (connected) session.setAudio(audioWanted)
+        }
+        updateAudioLabel()
+        autoLockOnLeave = PairingStore.loadAutoLockOnLeave(this)
+        findViewById<Button>(R.id.panelAutoLockButton).setOnClickListener {
+            autoLockOnLeave = !autoLockOnLeave
+            PairingStore.saveAutoLockOnLeave(this, autoLockOnLeave)
+            updateAutoLockLabel()
+        }
+        updateAutoLockLabel()
         qualityButton = findViewById(R.id.qualityButton)
         qualityButton?.setOnClickListener {
-            qualityIndex = (qualityIndex + 1) % QUALITY_NAMES.size
-            PairingStore.saveQualityIndex(this, qualityIndex)
-            qualityIndex = PairingStore.loadQualityIndex(this, QUALITY_NAMES.size)
-        updateQualityLabel()
-            if (connected) session.setManualQuality(qualityIndex)
+            setQualityPreset((qualityIndex + 1) % QUALITY_NAMES.size)
         }
         updateQualityLabel()
         findViewById<Button>(R.id.reportButton).setOnClickListener {
+            val report = session.connectionReport() +
+                if (fullStats.isNotEmpty()) "\n\n" + fullStats else ""
             AlertDialog.Builder(this, R.style.HostDialog)
                 .setTitle(R.string.dlg_report_title)
-                .setMessage(session.connectionReport())
+                .setMessage(report)
                 .setPositiveButton(R.string.action_ok, null)
                 .show()
         }
@@ -414,7 +467,19 @@ class SessionActivity : Activity() {
             if (hasFocus) mainHandler.removeCallbacks(hideControlsRunnable) else scheduleHideControls()
         }
         setPill(SessionEvent.STARTED)
+        showConnect(getString(R.string.connect_phase_finding))
         showControls()
+    }
+
+    /** Centered connecting view: a spinner and phase text, or the error and Retry (#183). */
+    private fun showConnect(message: String, error: Boolean = false) {
+        connectProgress.visibility = if (error) View.GONE else View.VISIBLE
+        connectMessage.text = message
+        connectMessage.setTextColor(getColor(if (error) R.color.rc_danger else R.color.rc_dim))
+        connectRetry.visibility = if (error) View.VISIBLE else View.GONE
+        // The overlay is the only status text; clear any old stats or countdown line.
+        statsText.text = ""
+        connectOverlay.visibility = View.VISIBLE
     }
 
     /** Set the top bar pill text for a session event. */
@@ -426,6 +491,21 @@ class SessionActivity : Activity() {
             SessionPill.OFFLINE -> R.string.pill_offline
         }
         sessionPill?.text = getString(res)
+        if (event != SessionEvent.CONNECTED) sessionPath?.visibility = View.GONE
+    }
+
+    /** Show the link path (direct or relay) in the top bar once connected (#182). */
+    private fun updatePathLabel() {
+        val view = sessionPath ?: return
+        view.text = when (session.path) {
+            "relay" -> getString(R.string.pill_path_relay)
+            "direct" -> getString(R.string.pill_path_direct)
+            else -> {
+                view.visibility = View.GONE
+                return
+            }
+        }
+        view.visibility = View.VISIBLE
     }
 
     /** Copy the session numbers as plain text, to paste into an issue (#56). */
@@ -450,6 +530,7 @@ class SessionActivity : Activity() {
         controls.visibility = View.VISIBLE
         statsText.visibility = View.VISIBLE
         sessionTopBar?.visibility = View.VISIBLE
+        sideRail?.visibility = View.VISIBLE
         scheduleHideControls()
     }
 
@@ -460,8 +541,9 @@ class SessionActivity : Activity() {
     }
 
     private fun hideControls() {
-        if (destroyed || textInput.hasFocus()) return
+        if (destroyed || panelOpen || textInput.hasFocus()) return
         controls.visibility = View.INVISIBLE
+        sideRail?.visibility = View.INVISIBLE
         // Keep the reconnect message and the top bar on screen while not connected.
         if (connected) {
             statsText.visibility = View.INVISIBLE
@@ -477,6 +559,7 @@ class SessionActivity : Activity() {
             controls.visibility = View.INVISIBLE
             statsText.visibility = View.INVISIBLE
             sessionTopBar?.visibility = View.INVISIBLE
+            sideRail?.visibility = View.INVISIBLE
         } else {
             showControls()
         }
@@ -486,14 +569,44 @@ class SessionActivity : Activity() {
         privateButton?.text = getString(if (privateWanted) R.string.key_private_on else R.string.key_private_off)
     }
 
-    private fun updateQualityLabel() {
-        qualityButton?.text = getString(R.string.key_quality, getString(QUALITY_NAMES[qualityIndex]))
+    /** Text state for the sound switch: On, Off or Not available (#137). */
+    private fun updateAudioLabel() {
+        val button = findViewById<Button>(R.id.audioButton)
+        val text = if (audioState == AUDIO_STATE_UNAVAILABLE) {
+            getString(R.string.panel_audio_unavailable)
+        } else if (audioWanted) {
+            getString(R.string.panel_audio_on)
+        } else {
+            getString(R.string.panel_audio_off)
+        }
+        button.text = text
     }
+
+    private fun updateAutoLockLabel() {
+        val state = getString(if (autoLockOnLeave) R.string.state_on else R.string.state_off)
+        findViewById<Button>(R.id.panelAutoLockButton).text =
+            getString(R.string.panel_autolock_state, state)
+    }
+
+    private fun updateQualityLabel() {
+        val preset = getString(QUALITY_NAMES[qualityIndex])
+        val n = if (::session.isInitialized) session.numbers() else null
+        qualityButton?.text = if (n != null && !n.fps.isNaN() && !n.kbps.isNaN()) {
+            getString(R.string.key_quality_stats, preset, n.fps, n.kbps)
+        } else {
+            getString(R.string.key_quality, preset)
+        }
+        updatePanelQualitySelection()
+    }
+
+    /** The stats overlay shows two short lines; the report dialog shows the full text (#177). */
+    private fun shortStats(text: String): String = text.lines().take(2).joinToString("\n")
 
     // -- keyboard row (#59) -------------------------------------------------
 
-    /** Build the optional row: Ctrl, Alt, Shift, Win, F1..F24, media keys and Copy info. */
+    /** Build the optional row: Modifiers, F1-F12, F13-F24, Media and Copy info groups (#194). */
     private fun buildKeyRow() {
+        val modsRow = addKeyGroup(R.string.key_group_modifiers)
         val mods = listOf(
             getString(R.string.label_ctrl) to MOD_CTRL,
             getString(R.string.label_alt) to MOD_ALT,
@@ -501,21 +614,24 @@ class SessionActivity : Activity() {
             getString(R.string.label_win) to MOD_SUPER,
         )
         for ((label, bit) in mods) {
-            val b = makeRowButton(label)
+            val b = makeRowButton(label, modsRow)
             b.setOnClickListener {
                 activeModifiers = SessionUi.toggleModifier(activeModifiers, bit)
                 updateModifierButtons()
             }
-            keyRow.addView(b)
             modifierButtons.add(b to bit)
         }
         // F1..F24: one keysym range (KEY_F1 + i) covers all of them (#139).
+        // Two labelled groups keep F1 and F13 apart (#194).
+        val f1Row = addKeyGroup(R.string.key_group_f1_f12)
+        val f2Row = addKeyGroup(R.string.key_group_f13_f24)
         for (i in 0 until 24) {
-            val b = makeRowButton(getString(R.string.f_key_label, i + 1))
+            val row = if (i < 12) f1Row else f2Row
+            val b = makeRowButton(getString(R.string.f_key_label, i + 1), row)
             b.setOnClickListener { sendKeyWithModifiers(KEY_F1 + i) }
-            keyRow.addView(b)
         }
         // Media keys (#139): keysyms above 0xFFFF, sent as EV_KEY_EXT.
+        val mediaRow = addKeyGroup(R.string.key_group_media)
         val media = listOf(
             getString(R.string.media_play) to KEY_MEDIA_PLAY_PAUSE,
             getString(R.string.media_prev) to KEY_MEDIA_PREV,
@@ -526,21 +642,46 @@ class SessionActivity : Activity() {
             getString(R.string.media_vol_up) to KEY_MEDIA_VOLUME_UP,
         )
         for ((label, keysym) in media) {
-            val b = makeRowButton(label)
+            val b = makeRowButton(label, mediaRow)
             b.setOnClickListener { sendMediaKey(keysym) }
-            keyRow.addView(b)
         }
+        val infoRow = addKeyGroup(R.string.key_group_info)
         // #56: here and not in the bar below, where it would push the text field off a small phone.
-        val copy = makeRowButton(getString(R.string.action_copy_info))
+        val copy = makeRowButton(getString(R.string.action_copy_info), infoRow)
         copy.setOnClickListener { copyDiagnostics() }
-        keyRow.addView(copy)
         updateModifierButtons()
     }
 
-    private fun makeRowButton(label: String): Button {
-        val b = layoutInflater.inflate(R.layout.item_key, keyRow, false) as Button
+    /** Add one labelled group to the key row and return the row for its buttons (#194). */
+    private fun addKeyGroup(labelRes: Int): LinearLayout {
+        if (keyRow.childCount > 0) {
+            // A thin spacer between groups; height 1 so the gap does not grow the row.
+            val gap = View(this)
+            keyRow.addView(gap, LinearLayout.LayoutParams(resources.getDimensionPixelSize(R.dimen.space_3), 1))
+        }
+        val column = LinearLayout(this)
+        column.orientation = LinearLayout.VERTICAL
+        column.gravity = Gravity.CENTER_HORIZONTAL
+        val label = TextView(this)
+        label.setText(labelRes)
+        label.setTextColor(getColor(R.color.rc_dim))
+        label.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, resources.getDimension(R.dimen.text_cap))
+        label.gravity = Gravity.CENTER
+        column.addView(label)
+        val row = LinearLayout(this)
+        row.orientation = LinearLayout.HORIZONTAL
+        row.gravity = Gravity.CENTER_VERTICAL
+        column.addView(row)
+        keyRow.addView(column)
+        return row
+    }
+
+    /** Make a key button and add it to the group row. */
+    private fun makeRowButton(label: String, row: LinearLayout): Button {
+        val b = layoutInflater.inflate(R.layout.item_key, row, false) as Button
         b.text = label
         b.contentDescription = label
+        row.addView(b)
         return b
     }
 
@@ -618,6 +759,10 @@ class SessionActivity : Activity() {
                 if (destroyed) return@post
                 connected = true
                 reconnectAttempt = 0
+                // A timeout from an earlier attempt may have queued a retry.
+                // This session is live now, so drop that stale retry.
+                reconnectScheduled = false
+                mainHandler.removeCallbacks(reconnectRunnable)
                 if (width > 0 && height > 0) {
                     videoW = width
                     videoH = height
@@ -627,15 +772,35 @@ class SessionActivity : Activity() {
                 session.setManualQuality(qualityIndex)
                 // The host leaves private mode on disconnect; restore the switch.
                 if (privateWanted) session.setPrivate(true)
-                statsText.text = getString(R.string.status_connected, width, height, fps, handshakeMs)
+                // Sound is off by default on the host; restore a chosen switch.
+                if (audioWanted) session.setAudio(true)
                 setPill(SessionEvent.CONNECTED)
+                showConnect(getString(R.string.connect_phase_waiting))
+                updatePathLabel()
+                updateQualityLabel()
                 showControls()
+            }
+        }
+
+        override fun onHandshake() {
+            mainHandler.post {
+                if (!destroyed) showConnect(getString(R.string.connect_phase_handshake))
+            }
+        }
+
+        override fun onFirstFrame() {
+            mainHandler.post {
+                if (!destroyed) connectOverlay.visibility = View.GONE
             }
         }
 
         override fun onStats(text: String) {
             mainHandler.post {
-                if (!destroyed && connected) statsText.text = text
+                if (!destroyed && connected) {
+                    fullStats = text
+                    statsText.text = shortStats(text)
+                    updateQualityLabel()
+                }
             }
         }
 
@@ -674,6 +839,48 @@ class SessionActivity : Activity() {
                     else -> getString(R.string.power_failed, name)
                 }
                 Toast.makeText(this@SessionActivity, note, Toast.LENGTH_LONG).show()
+            }
+        }
+
+        override fun onAudioState(state: Int, reason: Int) {
+            mainHandler.post {
+                if (destroyed) return@post
+                audioState = state
+                if (state == AUDIO_STATE_UNAVAILABLE) {
+                    audioWanted = false
+                    Toast.makeText(
+                        this@SessionActivity,
+                        getString(R.string.toast_audio_unavailable),
+                        Toast.LENGTH_LONG,
+                    ).show()
+                } else if (state == AUDIO_STATE_ON) {
+                    audioWanted = true
+                }
+                updateAudioLabel()
+            }
+        }
+
+        override fun onCaptureSize(width: Int, height: Int, status: Int) {
+            mainHandler.post {
+                if (destroyed) return@post
+                if (status == CAPTURE_SIZE_OK && width > 0 && height > 0) {
+                    videoW = width
+                    videoH = height
+                    fitVideo()
+                    updatePanelResolutionSelection()
+                    Toast.makeText(
+                        this@SessionActivity,
+                        getString(R.string.toast_capture_size_ok, width, height),
+                        Toast.LENGTH_SHORT,
+                    ).show()
+                } else {
+                    val msg = if (status == CAPTURE_SIZE_NOT_SUPPORTED) {
+                        R.string.toast_capture_size_unsupported
+                    } else {
+                        R.string.toast_capture_size_failed
+                    }
+                    Toast.makeText(this@SessionActivity, msg, Toast.LENGTH_LONG).show()
+                }
             }
         }
 
@@ -765,10 +972,7 @@ class SessionActivity : Activity() {
         stopKeepAlive()
         setPill(SessionEvent.STOPPED)
         showControls()
-        statsText.text = getString(R.string.status_stop_retry, message)
-        mainHandler.postDelayed({
-            if (!destroyed && !isFinishing) finish()
-        }, 1800)
+        showConnect(message, error = true)
     }
 
     private fun createSession(): RemoteSession =
@@ -782,6 +986,7 @@ class SessionActivity : Activity() {
         reconnectAttempt++
         setPill(SessionEvent.RETRY)
         showControls()
+        showConnect(getString(R.string.status_reconnecting))
         statsText.text = getString(R.string.status_reconnecting_in, message, delayMs / 1000.0)
         mainHandler.postDelayed(reconnectRunnable, delayMs)
     }
@@ -804,11 +1009,11 @@ class SessionActivity : Activity() {
         try {
             session = createSession()
         } catch (e: Exception) {
-            statsText.text = getString(R.string.status_bad_settings, e.message.orEmpty())
+            showConnect(getString(R.string.status_bad_settings, e.message.orEmpty()), error = true)
             return
         }
         setPill(SessionEvent.STARTED)
-        statsText.text = getString(R.string.status_reconnecting)
+        showConnect(getString(R.string.connect_phase_finding))
         session.start(surface)
     }
 
@@ -822,20 +1027,338 @@ class SessionActivity : Activity() {
         }
         window.statusBarColor = Color.BLACK
         window.navigationBarColor = Color.BLACK
+        applyFullscreenFlags()
+    }
+
+    /** Full screen on hides the system bars; off shows them for the panel and keyboard. */
+    private fun applyFullscreenFlags() {
         @Suppress("DEPRECATION")
-        window.decorView.systemUiVisibility = (
-            View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+        window.decorView.systemUiVisibility = if (fullscreenOn) {
+            (View.SYSTEM_UI_FLAG_LAYOUT_STABLE
                 or View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
                 or View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
                 or View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
                 or View.SYSTEM_UI_FLAG_FULLSCREEN
-                or View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
-            )
+                or View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY)
+        } else {
+            View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+        }
+    }
+
+    private fun setFullscreenOn(on: Boolean) {
+        fullscreenOn = on
+        updateFullscreenLabel()
+        applyFullscreenFlags()
+    }
+
+    private fun updateFullscreenLabel() {
+        val state = getString(if (fullscreenOn) R.string.state_on else R.string.state_off)
+        findViewById<Button>(R.id.panelFullscreenButton).text =
+            getString(R.string.panel_fullscreen_state, state)
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
-        if (hasFocus) enterFullscreen()
+        if (hasFocus) applyFullscreenFlags()
+    }
+
+    @Suppress("DEPRECATION")
+    override fun onBackPressed() {
+        if (panelOpen) closePanel() else super.onBackPressed()
+    }
+
+    // -- right rail and panel (#254) ----------------------------------------
+
+    private fun setupRailAndPanel() {
+        sideRail?.setOnTouchListener { _, _ ->
+            scheduleHideControls()
+            false
+        }
+        sideRail?.findViewById<Button>(R.id.railPanelButton)?.setOnClickListener {
+            if (panelOpen) closePanel() else openPanel(PanelPage.DISPLAY)
+        }
+        sideRail?.findViewById<Button>(R.id.railKeysButton)?.setOnClickListener {
+            if (panelOpen) showPanelPage(PanelPage.KEYBOARD) else openPanel(PanelPage.KEYBOARD)
+        }
+        sideRail?.findViewById<Button>(R.id.railShortcutsButton)?.setOnClickListener {
+            if (panelOpen) showPanelPage(PanelPage.SHORTCUTS) else openPanel(PanelPage.SHORTCUTS)
+        }
+        sideRail?.findViewById<Button>(R.id.railDesktopButton)?.setOnClickListener {
+            sendCombo(SessionUi.showDesktopCombo())
+        }
+        sideRail?.findViewById<Button>(R.id.railWindowsButton)?.setOnClickListener {
+            sendCombo(SessionUi.switchWindowsCombo())
+        }
+        panelScrim?.setOnClickListener { closePanel() }
+        findViewById<Button>(R.id.panelCloseButton).setOnClickListener { closePanel() }
+        findViewById<Button>(R.id.panelTabDisplay).setOnClickListener {
+            showPanelPage(PanelPage.DISPLAY)
+        }
+        findViewById<Button>(R.id.panelTabInput).setOnClickListener {
+            showPanelPage(PanelPage.INPUT)
+        }
+        findViewById<Button>(R.id.panelTabSecurity).setOnClickListener {
+            showPanelPage(PanelPage.SECURITY)
+        }
+        findViewById<Button>(R.id.panelTabTools).setOnClickListener {
+            showPanelPage(PanelPage.TOOLS)
+        }
+        findViewById<Button>(R.id.panelTabShortcuts).setOnClickListener {
+            showPanelPage(PanelPage.SHORTCUTS)
+        }
+        findViewById<Button>(R.id.panelTabKeyboard).setOnClickListener {
+            showPanelPage(PanelPage.KEYBOARD)
+        }
+        setupShortcuts()
+        setupKeyboard()
+        findViewById<Button>(R.id.panelZoomOutButton).setOnClickListener {
+            zoomAbout(1f / ZOOM_STEP, videoContainer.width / 2f, videoContainer.height / 2f)
+        }
+        findViewById<Button>(R.id.panelZoomInButton).setOnClickListener {
+            zoomAbout(ZOOM_STEP, videoContainer.width / 2f, videoContainer.height / 2f)
+        }
+        findViewById<Button>(R.id.panelFullscreenButton).setOnClickListener {
+            setFullscreenOn(!fullscreenOn)
+        }
+        findViewById<Button>(R.id.panelMuteButton).setOnClickListener {
+            sendMediaKey(KEY_MEDIA_MUTE)
+        }
+        setupDisplayQuality()
+        setupDisplayResolution()
+        updateFullscreenLabel()
+    }
+
+    /** Capture resolution buttons on the Display page (#259). */
+    private fun setupDisplayResolution() {
+        val ids = intArrayOf(R.id.panelResNative, R.id.panelRes1080, R.id.panelRes720)
+        val sizes = arrayOf(Pair(0, 0), Pair(1920, 1080), Pair(1280, 720))
+        ids.forEachIndexed { i, id ->
+            findViewById<Button>(id).setOnClickListener {
+                if (connected) session.requestCaptureSize(sizes[i].first, sizes[i].second)
+            }
+        }
+        updatePanelResolutionSelection()
+    }
+
+    private fun updatePanelResolutionSelection() {
+        val ids = intArrayOf(R.id.panelResNative, R.id.panelRes1080, R.id.panelRes720)
+        val selected = when {
+            videoW == 1920 && videoH == 1080 -> 1
+            videoW == 1280 && videoH == 720 -> 2
+            else -> 0
+        }
+        ids.forEachIndexed { i, id -> styleChoiceButton(findViewById<Button>(id), i == selected) }
+    }
+
+    /** Build the Windows shortcuts grid once from ShortcutAction (#256). */
+    private fun setupShortcuts() {
+        populateShortcuts(findViewById(R.id.panelShortcutsList))
+        populateShortcuts(findViewById(R.id.kbShortcutsList))
+    }
+
+    private fun populateShortcuts(list: LinearLayout) {
+        for (action in ShortcutAction.values()) {
+            val label = getString(shortcutLabel(action))
+            val button = layoutInflater.inflate(R.layout.item_key, list, false) as Button
+            button.text = label
+            button.contentDescription = label
+            val lp = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            )
+            lp.bottomMargin = resources.getDimensionPixelSize(R.dimen.space_1)
+            button.layoutParams = lp
+            button.setOnClickListener { sendCombo(KeyCombo(action.keysym, action.modifiers)) }
+            list.addView(button)
+        }
+    }
+
+    /** Keyboard page: Text, Shortcuts and PC Keyboard tabs (#257). */
+    private fun setupKeyboard() {
+        findViewById<Button>(R.id.kbTabText).setOnClickListener { showKeyboardTab(0) }
+        findViewById<Button>(R.id.kbTabShortcuts).setOnClickListener { showKeyboardTab(1) }
+        findViewById<Button>(R.id.kbTabPc).setOnClickListener { showKeyboardTab(2) }
+        val input = findViewById<EditText>(R.id.kbTextInput)
+        findViewById<Button>(R.id.kbSendButton).setOnClickListener {
+            val text = input.text.toString()
+            if (text.isNotEmpty()) {
+                session.sendText(text)
+                input.setText("")
+            }
+        }
+        buildPcKeyboard()
+        showKeyboardTab(0)
+    }
+
+    private fun showKeyboardTab(tab: Int) {
+        val pages = intArrayOf(R.id.kbPageText, R.id.kbPageShortcuts, R.id.kbPagePc)
+        for (i in pages.indices) {
+            findViewById<View>(pages[i]).visibility = if (i == tab) View.VISIBLE else View.GONE
+        }
+        val tabs = intArrayOf(R.id.kbTabText, R.id.kbTabShortcuts, R.id.kbTabPc)
+        for (i in tabs.indices) styleChoiceButton(findViewById(tabs[i]), i == tab)
+    }
+
+    private fun buildPcKeyboard() {
+        val list = findViewById<LinearLayout>(R.id.kbPcList)
+        val rows = listOf("1234567890", "qwertyuiop", "asdfghjkl", "zxcvbnm", ".,-_/@:")
+        for (row in rows) {
+            val line = LinearLayout(this)
+            line.orientation = LinearLayout.HORIZONTAL
+            for (ch in row) {
+                val b = layoutInflater.inflate(R.layout.item_key, line, false) as Button
+                b.text = ch.toString()
+                b.contentDescription = ch.toString()
+                val lp = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+                lp.marginEnd = resources.getDimensionPixelSize(R.dimen.space_1) / 2
+                b.layoutParams = lp
+                b.setOnClickListener { sendCombo(KeyCombo(ch.code, 0)) }
+                line.addView(b)
+            }
+            list.addView(line)
+        }
+        val actions = LinearLayout(this)
+        actions.orientation = LinearLayout.HORIZONTAL
+        val actionKeys = listOf(
+            getString(R.string.action_esc) to KEY_ESCAPE,
+            getString(R.string.action_tab) to KEY_TAB,
+            getString(R.string.action_bksp) to KEY_BACKSPACE,
+            getString(R.string.action_enter) to KEY_RETURN,
+        )
+        for ((label, keysym) in actionKeys) {
+            val b = layoutInflater.inflate(R.layout.item_key, actions, false) as Button
+            b.text = label
+            b.contentDescription = label
+            val lp = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            lp.marginEnd = resources.getDimensionPixelSize(R.dimen.space_1) / 2
+            b.layoutParams = lp
+            b.setOnClickListener { sendCombo(KeyCombo(keysym, 0)) }
+            actions.addView(b)
+        }
+        list.addView(actions)
+        val space = layoutInflater.inflate(R.layout.item_key, list, false) as Button
+        space.text = getString(R.string.kb_space)
+        space.contentDescription = getString(R.string.kb_space)
+        val lp = LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+        )
+        lp.topMargin = resources.getDimensionPixelSize(R.dimen.space_1)
+        space.layoutParams = lp
+        space.setOnClickListener { sendCombo(KeyCombo(0x20, 0)) }
+        list.addView(space)
+    }
+
+    private fun shortcutLabel(action: ShortcutAction): Int = when (action) {
+        ShortcutAction.COPY -> R.string.shortcut_copy
+        ShortcutAction.PASTE -> R.string.shortcut_paste
+        ShortcutAction.CUT -> R.string.shortcut_cut
+        ShortcutAction.SELECT_ALL -> R.string.shortcut_select_all
+        ShortcutAction.UNDO -> R.string.shortcut_undo
+        ShortcutAction.SAVE -> R.string.shortcut_save
+        ShortcutAction.START -> R.string.shortcut_start
+        ShortcutAction.DESKTOP -> R.string.shortcut_desktop
+        ShortcutAction.SWITCH_WINDOWS -> R.string.shortcut_switch_windows
+        ShortcutAction.LOCK_SCREEN -> R.string.shortcut_lock
+        ShortcutAction.CLOSE_WINDOW -> R.string.shortcut_close_window
+        ShortcutAction.SCREEN_SNIP -> R.string.shortcut_screen_snip
+        ShortcutAction.ESCAPE -> R.string.shortcut_escape
+    }
+
+    /** Quality preset buttons and frame rate buttons on the Display page (#255). */
+    private fun setupDisplayQuality() {
+        val presetIds = intArrayOf(
+            R.id.panelQualityLow, R.id.panelQualityMed, R.id.panelQualityHigh
+        )
+        presetIds.forEachIndexed { index, id ->
+            findViewById<Button>(id).setOnClickListener { setQualityPreset(index) }
+        }
+        val fpsIds = intArrayOf(R.id.panelFps20, R.id.panelFps30, R.id.panelFps60)
+        fpsIds.forEachIndexed { index, id ->
+            findViewById<Button>(id).setOnClickListener {
+                if (index in QUALITY_STEPS.indices) setQualityPreset(index)
+            }
+        }
+    }
+
+    private fun setQualityPreset(index: Int) {
+        qualityIndex = index.coerceIn(0, QUALITY_NAMES.lastIndex)
+        PairingStore.saveQualityIndex(this, qualityIndex)
+        updateQualityLabel()
+        if (connected) session.setManualQuality(qualityIndex)
+    }
+
+    private fun updatePanelQualitySelection() {
+        val presetIds = intArrayOf(
+            R.id.panelQualityLow, R.id.panelQualityMed, R.id.panelQualityHigh
+        )
+        for (i in presetIds.indices) {
+            styleChoiceButton(findViewById(presetIds[i]), i == qualityIndex)
+        }
+        val fpsIds = intArrayOf(R.id.panelFps20, R.id.panelFps30, R.id.panelFps60)
+        for (i in fpsIds.indices) {
+            val on = i < QUALITY_STEPS.size &&
+                QUALITY_STEPS[i].fps == QUALITY_STEPS[qualityIndex.coerceIn(0, QUALITY_STEPS.lastIndex)].fps
+            styleChoiceButton(findViewById(fpsIds[i]), on)
+        }
+        updatePanelResolutionSelection()
+    }
+
+    private fun styleChoiceButton(button: Button, on: Boolean) {
+        button.setBackgroundResource(if (on) R.drawable.bg_btn_primary else R.drawable.bg_btn_key)
+        button.setTextColor(getColor(if (on) R.color.rc_on_accent else R.color.rc_text))
+        button.isSelected = on
+    }
+
+    private fun openPanel(page: PanelPage) {
+        panelOpen = true
+        mainHandler.removeCallbacks(hideControlsRunnable)
+        textInput.clearFocus()
+        panelScrim?.visibility = View.VISIBLE
+        panelSheet?.visibility = View.VISIBLE
+        showPanelPage(page)
+    }
+
+    private fun closePanel() {
+        if (!panelOpen) return
+        panelOpen = false
+        panelSheet?.visibility = View.GONE
+        panelScrim?.visibility = View.GONE
+        showControls()
+    }
+
+    private fun showPanelPage(page: PanelPage) {
+        val pages = mapOf(
+            PanelPage.DISPLAY to R.id.panelPageDisplay,
+            PanelPage.INPUT to R.id.panelPageInput,
+            PanelPage.SECURITY to R.id.panelPageSecurity,
+            PanelPage.TOOLS to R.id.panelPageTools,
+            PanelPage.SHORTCUTS to R.id.panelPageShortcuts,
+            PanelPage.KEYBOARD to R.id.panelPageKeyboard,
+        )
+        for ((item, id) in pages) {
+            findViewById<View>(id).visibility = if (item == page) View.VISIBLE else View.GONE
+        }
+        val tabs = mapOf(
+            PanelPage.DISPLAY to R.id.panelTabDisplay,
+            PanelPage.INPUT to R.id.panelTabInput,
+            PanelPage.SECURITY to R.id.panelTabSecurity,
+            PanelPage.TOOLS to R.id.panelTabTools,
+            PanelPage.SHORTCUTS to R.id.panelTabShortcuts,
+            PanelPage.KEYBOARD to R.id.panelTabKeyboard,
+        )
+        for ((item, id) in tabs) {
+            val tab = findViewById<Button>(id)
+            val on = item == page
+            tab.setBackgroundResource(if (on) R.drawable.bg_btn_primary else R.drawable.bg_btn_key)
+            tab.setTextColor(getColor(if (on) R.color.rc_on_accent else R.color.rc_text))
+            tab.isSelected = on
+        }
+    }
+
+    private fun sendCombo(combo: KeyCombo) {
+        if (!sessionStarted) return
+        session.sendKey(combo.keysym, true, combo.modifiers)
+        session.sendKey(combo.keysym, false, combo.modifiers)
     }
 
     // -- video geometry ------------------------------------------------------
@@ -882,6 +1405,7 @@ class SessionActivity : Activity() {
         // CountUp for the zoom percent, the only motion on the session screen.
         val pct = (zoom * 100).roundToInt()
         UiMotion.countUp(zoomText, zoomShown, pct, { p -> getString(R.string.zoom_percent, p) })
+        panelZoomText.text = getString(R.string.zoom_percent, pct)
         zoomShown = pct
     }
 
@@ -1188,6 +1712,10 @@ class SessionActivity : Activity() {
                     PairingStore.updateLastLink(this, key, ping, path)
                 }
             } catch (_: Exception) {
+            }
+            val lockAction = SessionUi.lockActionOnClose(autoLockOnLeave, connected)
+            if (lockAction != null) {
+                session.sendPowerBeforeClose(lockAction)
             }
             session.stop()
         }

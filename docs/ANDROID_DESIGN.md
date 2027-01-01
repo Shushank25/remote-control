@@ -131,14 +131,28 @@ The bottom panel (`controls`, `bg_panel_bottom`) has two rows:
 - The key row (`keyRow`): Ctrl, Alt, Shift, Win, F1..F24, media keys and
   Copy info. Keys are `item_key.xml` buttons with the `KeyButton` style. A
   sticky modifier that is on uses the accent fill and its content description
-  says `on` or `off`.
+  says `on` or `off`. The key row stays visible; the rail `Keys` button opens the Keyboard page.
 - The command area (`controlBar`): first the text field and `Send`, then a
-  scrollable row with paste, get clip, private, rotate, power, screens,
-  report, Esc, Tab, Enter, Bksp, Mid, zoom out, zoom percent, zoom in and
-  quality.
+  scrollable row with paste, Esc, Tab, Enter, Bksp, zoom out, zoom percent,
+  zoom in and quality.
+
+The right rail (`sideRail`) sits at the end edge and shows with the controls.
+It has `Panel`, `Keys`, `Shortcuts`, `Desktop` (Win+D) and `Windows` (Alt+Tab).
+
+`Panel` opens the panel sheet (`panelSheet`, `bg_panel_sheet`) over a dim
+layer. Tap the dim layer, `Close` or system back to close it. The sheet has
+four tabs and pages:
+
+- **Display:** `Screens`, quality presets (Low, Medium, High), frame rate choices (20, 30, 60 fps), `Full screen: On/Off` and `Scale` (-, percent, +). A picked preset or frame rate marks the matching buttons with the accent fill.
+- **Input:** the touch mode, a short gesture hint and `Middle click`.
+- **Security:** `Priv:on` or `Priv:off`, a short note, `Mute host` (sends the media mute key) and `Lock on leave: On/Off` (asks the laptop to lock when the session ends).
+- **Tools:** `Get clip`, `Rotate code`, `Power` and `Report`.
+- **Shortcuts:** full-width `KeyButton` rows for Copy, Paste, Cut, Select all, Undo, Save, Start, Show desktop, Switch windows, Lock screen, Close window, Screen snip and Escape.
+- **Keyboard:** three tabs. `Text` sends typed text, `Shortcuts` shows the same shortcut rows, and `PC keyboard` shows letter, digit and punctuation keys plus Esc, Tab, Bksp, Enter and Space. Tapping the dim layer closes the sheet.
 
 The drag lock marker sits at the top center. The zoom percent is the only
-moving element on this screen (CountUp).
+moving element on this screen (CountUp). The panel opens and closes without
+animation so the video stays smooth.
 
 ## QR scan screen
 

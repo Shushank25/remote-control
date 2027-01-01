@@ -284,6 +284,38 @@ def list_monitors(
     return [{"width": width, "height": height, "primary": True}]
 
 
+class ScaledCapture(CaptureSource):
+    """Resize another capture source to a requested output size."""
+
+    def __init__(self, source: CaptureSource, width: int, height: int):
+        self.source = source
+        self.width = width
+        self.height = height
+        self.left = source.left
+        self.top = source.top
+
+    def grab(self) -> np.ndarray:
+        frame = self.source.grab()
+        if frame.shape[1] == self.width and frame.shape[0] == self.height:
+            return frame
+        from PIL import Image
+
+        img = Image.fromarray(frame[:, :, ::-1]).resize(
+            (self.width, self.height), Image.BILINEAR
+        )
+        return np.asarray(img)[:, :, ::-1].copy()
+
+    def close(self) -> None:
+        self.source.close()
+
+
+def scale_capture(source: CaptureSource, width: int, height: int) -> CaptureSource:
+    """Return source itself if the size matches, else a resized wrapper."""
+    if source.width == width and source.height == height:
+        return source
+    return ScaledCapture(source, width, height)
+
+
 def create_capture(
     backend: str = "auto",
     width: int = 1280,

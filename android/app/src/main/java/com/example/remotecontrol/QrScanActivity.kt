@@ -44,6 +44,10 @@ class QrScanActivity : Activity(), SurfaceHolder.Callback {
     private var surfaceReady = false
     private var started = false
     private var frameSize = Size(1280, 720)
+    private var torchAvailable = false
+    private var torchOn = false
+    private var previewRequest: CaptureRequest.Builder? = null
+    private lateinit var torchButton: Button
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -55,6 +59,9 @@ class QrScanActivity : Activity(), SurfaceHolder.Callback {
         setContentView(R.layout.activity_qr_scan)
         previewView = findViewById(R.id.qrPreview)
         statusText = findViewById(R.id.qrStatus)
+        torchButton = findViewById(R.id.qrTorch)
+        torchButton.isEnabled = false
+        torchButton.setOnClickListener { toggleTorch() }
         findViewById<View>(R.id.qrBack).setOnClickListener { finish() }
         openSettingsButton = findViewById(R.id.qrOpenSettings)
         openSettingsButton.setOnClickListener { openAppSettings() }
@@ -119,6 +126,7 @@ class QrScanActivity : Activity(), SurfaceHolder.Callback {
 
     override fun onPause() {
         super.onPause()
+        turnTorchOff()
         stopCamera()
         stopBackground()
     }
@@ -169,10 +177,12 @@ class QrScanActivity : Activity(), SurfaceHolder.Callback {
     private fun openCamera() {
         val manager = getSystemService(Context.CAMERA_SERVICE) as CameraManager
         var cameraId: String? = null
+        var flash = false
         for (id in manager.cameraIdList) {
             val ch = manager.getCameraCharacteristics(id)
             if (ch.get(CameraCharacteristics.LENS_FACING) == CameraCharacteristics.LENS_FACING_BACK) {
                 cameraId = id
+                flash = ch.get(CameraCharacteristics.FLASH_INFO_AVAILABLE) == true
                 val map = ch.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP)
                 val sizes = map?.getOutputSizes(ImageFormat.YUV_420_888)
                 frameSize = chooseSize(sizes) ?: Size(1280, 720)
@@ -183,6 +193,8 @@ class QrScanActivity : Activity(), SurfaceHolder.Callback {
             setStatus(QrStatus.NO_CAMERA, getString(R.string.qr_no_back_camera))
             return
         }
+        torchAvailable = flash
+        if (!torchAvailable) torchButton.text = getString(R.string.qr_no_flash)
         val id = cameraId
         val reader = ImageReader.newInstance(
             frameSize.width, frameSize.height, ImageFormat.YUV_420_888, 2,
@@ -251,7 +263,10 @@ class QrScanActivity : Activity(), SurfaceHolder.Callback {
                     request.addTarget(previewSurface)
                     request.addTarget(reader.surface)
                     request.set(CaptureRequest.CONTROL_AF_MODE, CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_PICTURE)
+                    request.set(CaptureRequest.FLASH_MODE, CaptureRequest.FLASH_MODE_OFF)
+                    previewRequest = request
                     session.setRepeatingRequest(request.build(), null, backgroundHandler)
+                    runOnUiThread { if (torchAvailable) torchButton.isEnabled = true }
                 } catch (e: Exception) {
                     runOnUiThread { setStatus(QrStatus.PREVIEW_FAILED, getString(R.string.qr_preview_failed, e.message.orEmpty())) }
                 }
@@ -294,6 +309,7 @@ class QrScanActivity : Activity(), SurfaceHolder.Callback {
 
     private fun finishWith(pairing: QrPairing) {
         if (isFinishing) return
+        turnTorchOff()
         setResult(RESULT_OK, Intent()
             .putExtra("code", pairing.code)
             .putExtra("host_id", pairing.hostId)
@@ -302,6 +318,39 @@ class QrScanActivity : Activity(), SurfaceHolder.Callback {
             .putExtra("helper_port", pairing.helperPort)
             .putExtra("mac", pairing.mac))
         finish()
+    }
+
+    private fun toggleTorch() {
+        if (!torchAvailable) return
+        val builder = previewRequest ?: return
+        val session = captureSession ?: return
+        val next = !torchOn
+        try {
+            builder.set(
+                CaptureRequest.FLASH_MODE,
+                if (next) CaptureRequest.FLASH_MODE_TORCH else CaptureRequest.FLASH_MODE_OFF,
+            )
+            session.setRepeatingRequest(builder.build(), null, backgroundHandler)
+            torchOn = next
+            torchButton.text = if (torchOn) getString(R.string.qr_torch_off) else getString(R.string.qr_torch_on)
+        } catch (e: Exception) {
+            torchOn = false
+            torchButton.text = getString(R.string.qr_torch_on)
+            setStatus(QrStatus.CAMERA_FAILED, getString(R.string.qr_torch_failed, e.message.orEmpty()))
+        }
+    }
+
+    private fun turnTorchOff() {
+        if (!torchOn) return
+        torchOn = false
+        if (::torchButton.isInitialized) torchButton.text = getString(R.string.qr_torch_on)
+        val builder = previewRequest ?: return
+        val session = captureSession ?: return
+        try {
+            builder.set(CaptureRequest.FLASH_MODE, CaptureRequest.FLASH_MODE_OFF)
+            session.setRepeatingRequest(builder.build(), null, backgroundHandler)
+        } catch (_: Exception) {
+        }
     }
 
     private fun stopCamera() {
@@ -320,6 +369,7 @@ class QrScanActivity : Activity(), SurfaceHolder.Callback {
         } catch (_: Exception) {
         }
         imageReader = null
+        previewRequest = null
         started = false
     }
 }
