@@ -155,7 +155,7 @@ offset size field
 ```
 
 - Flags: `0x01` feedback, `0x02` reject reason, `0x04` audio, `0x08` file
-  transfer, `0x10` FEC.
+  transfer, `0x10` FEC, `0x20` approval, `0x40` capture size.
 - Codec ids: `1` H.264, `2` H.265.
 - The host picks the set both sides support: common flags (AND) and codecs
   that are in both lists. It stores the set for the session and sends it in
@@ -163,8 +163,9 @@ offset size field
 - An old phone (one-byte `HELLO`) gets a 7-byte `HELLO_ACK` with no capability
   block. An old host (7-byte `HELLO_ACK`) leaves the phone with no
   capabilities. Both cases keep the v1 behaviour.
-- This version advertises the feedback, reject reason, audio, FEC and capture
-  size flags, H.264 and H.265 (HEVC). The file transfer flag is reserved.
+- This version advertises the feedback, reject reason, audio, FEC, approval
+  and capture size flags, H.264 and H.265 (HEVC). The file transfer flag is
+  reserved.
 - FEC (`0x10`, #135): when the phone sends this flag, the host adds two
   datagrams to each video frame with more than one fragment: the last
   fragment again (new seq, so it is not a replay) and one `VIDEO_FEC` parity
@@ -187,10 +188,33 @@ offset size field
 
 `HELLO_REJECT` is the plaintext 20-byte header followed by one reason byte:
 `1` bad code, `2` busy, `3` waiting for approval on the laptop, `4` old
-version. An old host sends the header only; the phone then sees no reason.
-A plaintext reason can be forged by an on-path attacker, so the phone uses it
-only to choose the message it shows and to stop retrying; it never trusts it
-for access.
+version, `5` approval denied. An old host sends the header only; the phone
+then sees no reason. A plaintext reason can be forged by an on-path attacker,
+so the phone uses it only to choose the message it shows and to stop retrying;
+it never trusts it for access.
+
+### Pairing approval (#58)
+
+Both new sides list `CAP_APPROVAL` (`0x20`). A phone with an id appends its
+8 random bytes after the capability block in `HELLO`; a phone with no id yet
+stops after the capability block. The host sends the new id after the
+capability block in `HELLO_ACK` only when both sides list the flag. Old
+phones and old hosts ignore the extra bytes, so old builds still connect.
+
+The host keeps approved phone ids in `pairing.json` under `"phones"` (16 hex
+characters each). When the host uses the saved pairing file, an unknown phone
+(no id, or an id not in the list) gets a prompt on the laptop:
+`New phone wants to connect from <ip>. Approve? [y/N]`. While it waits, the
+host answers each retry with `HELLO_REJECT` reason `3` and the phone shows
+`Waiting for approval on the laptop`. On yes, the host gives the phone a new
+random 8-byte id (or keeps one the phone sent), stores it, and sends
+`HELLO_ACK` with that id. On no, or after 15 s, the host sends
+`HELLO_REJECT` reason `5` and stores no id. A known phone connects with no
+prompt. An old phone without `CAP_APPROVAL` gets no waiting reject and needs
+a yes on each connect. A host started with an explicit `--code` keeps the
+old flow with no prompt. After a yes, the same address may connect for 10 s
+without a new prompt (covers a lost `HELLO_ACK`). Over a relay address that
+short grace is not used.
 
 ### Feedback packet (STATS)
 
@@ -503,6 +527,7 @@ overrides the saved value for that run.
 | Video meta `<QQHHBBxx` | `protocol.py` | `Protocol.kt` |
 | Input events | `inputs.py` | `Protocol.kt` |
 | Capability block `<BIB...>` in HELLO / HELLO_ACK, reject reason byte | `protocol.py` | `Protocol.kt` |
+| Approval phone id `PHONE_ID_SIZE` (8) after caps in HELLO / HELLO_ACK | `protocol.py` | `Protocol.kt` |
 | Feedback packet `<IIIIII>` in STATS | `protocol.py` | `Protocol.kt` |
 | Idle payload `<u8>` | `protocol.py` | `Protocol.kt` |
 | Private payload `<u8>` | `protocol.py` | `Protocol.kt` |

@@ -157,6 +157,24 @@ class ProtocolVectorsTest {
     }
 
     @Test
+    fun approvalPhoneIdsMatchPython() {
+        val phoneId = hex("phone_id")
+        val flags = CAP_FEEDBACK or CAP_APPROVAL
+        val hello = packHello(flags, listOf(CODEC_H264), phoneId)
+        assertEquals(hexString("hello_phone_payload"), hello.toHex())
+        assertArrayEquals(phoneId, helloPhoneId(hex("hello_phone_payload")))
+        assertNull(helloPhoneId(hex("hello_packet")))
+        val ack = packHelloAck(1280, 720, 60, Caps(flags, listOf(CODEC_H264)), phoneId)
+        assertEquals(hexString("hello_phone_ack_payload"), ack.toHex())
+        assertArrayEquals(phoneId, helloAckPhoneId(hex("hello_phone_ack_payload")))
+        assertNull(helloAckPhoneId(hex("hello_ack_packet")))
+        assertEquals(
+            REJECT_APPROVAL_DENIED,
+            parseRejectReason(ByteArray(HEADER_SIZE) + packRejectReason(REJECT_APPROVAL_DENIED)),
+        )
+    }
+
+    @Test
     fun opensPythonHelloAckAndParsesScreenInfo() {
         val h2c = SecureChannel(master, session, DIR_H2C)
         val raw = hex("hello_ack_packet")

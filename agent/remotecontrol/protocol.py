@@ -286,6 +286,7 @@ CAP_REJECT_REASON = 0x02
 CAP_AUDIO = 0x04
 CAP_FILE_TRANSFER = 0x08
 CAP_FEC = 0x10
+CAP_APPROVAL = 0x20
 CAP_CAPTURE_SIZE = 0x40
 
 # Codec ids, in the order of the codec list in the capability block.
@@ -297,6 +298,12 @@ REJECT_BAD_CODE = 1
 REJECT_BUSY = 2
 REJECT_APPROVAL = 3
 REJECT_OLD_VERSION = 4
+REJECT_APPROVAL_DENIED = 5
+
+# Phone id: 8 random bytes the host gives a phone on its first approved
+# connection. The phone sends it after the capability block in HELLO, and the
+# host sends the new id after the capability block in HELLO_ACK.
+PHONE_ID_SIZE = 8
 
 
 def pack_caps(flags: int, codecs=(CODEC_H264,)) -> bytes:
@@ -322,9 +329,14 @@ def unpack_caps(data: bytes):
 
 
 def pack_hello(flags: int = CAP_FEEDBACK | CAP_REJECT_REASON,
-               codecs=(CODEC_H264,)) -> bytes:
-    """HELLO payload: protocol version byte + capability block."""
-    return bytes([PROTO_VERSION]) + pack_caps(flags, codecs)
+               codecs=(CODEC_H264,), phone_id: Optional[bytes] = None) -> bytes:
+    """HELLO payload: version byte + capability block + optional phone id."""
+    out = bytes([PROTO_VERSION]) + pack_caps(flags, codecs)
+    if phone_id is not None and (flags & CAP_APPROVAL):
+        if len(phone_id) != PHONE_ID_SIZE:
+            raise ValueError("phone id must be 8 bytes")
+        out += phone_id
+    return out
 
 
 def parse_hello(payload: bytes):
@@ -332,6 +344,19 @@ def parse_hello(payload: bytes):
     if not payload:
         return 0, None
     return payload[0], unpack_caps(payload[1:])
+
+
+def hello_phone_id(payload: bytes) -> Optional[bytes]:
+    """Phone id from a HELLO payload, or None for an old phone or a new phone
+    that does not have an id yet."""
+    version, caps = parse_hello(payload)
+    if caps is None or not (caps[0] & CAP_APPROVAL):
+        return None
+    offset = 1 + CAPS_HEAD_SIZE + len(caps[1])
+    rest = payload[offset:]
+    if len(rest) != PHONE_ID_SIZE:
+        return None
+    return rest
 
 
 def negotiate_caps(client_caps, host_flags: int, host_codecs):
@@ -350,11 +375,16 @@ def pick_codec(caps) -> int:
     return CODEC_HEVC if CODEC_HEVC in codecs else CODEC_H264
 
 
-def pack_hello_ack(width: int, height: int, fps: int, caps=None) -> bytes:
-    """HELLO_ACK payload: screen block + optional chosen capabilities."""
+def pack_hello_ack(width: int, height: int, fps: int, caps=None,
+                   phone_id: Optional[bytes] = None) -> bytes:
+    """HELLO_ACK payload: screen block + optional chosen capabilities + phone id."""
     out = struct.pack("<HHHB", width, height, fps, 0)
     if caps is not None:
         out += pack_caps(caps[0], caps[1])
+    if phone_id is not None and caps is not None and (caps[0] & CAP_APPROVAL):
+        if len(phone_id) != PHONE_ID_SIZE:
+            raise ValueError("phone id must be 8 bytes")
+        out += phone_id
     return out
 
 
@@ -367,9 +397,26 @@ def unpack_hello_ack(payload: bytes):
     return width, height, fps, caps
 
 
+def hello_ack_phone_id(payload: bytes) -> Optional[bytes]:
+    """Phone id from a HELLO_ACK payload, or None when the host sent none."""
+    if len(payload) <= 7:
+        return None
+    caps = unpack_caps(payload[7:])
+    if caps is None or not (caps[0] & CAP_APPROVAL):
+        return None
+    offset = 7 + CAPS_HEAD_SIZE + len(caps[1])
+    rest = payload[offset:]
+    if len(rest) != PHONE_ID_SIZE:
+        return None
+    return rest
+
+
 def pack_reject_reason(reason: int) -> bytes:
     """HELLO_REJECT payload: one reason byte, after the plaintext header."""
-    if reason not in (REJECT_BAD_CODE, REJECT_BUSY, REJECT_APPROVAL, REJECT_OLD_VERSION):
+    if reason not in (
+        REJECT_BAD_CODE, REJECT_BUSY, REJECT_APPROVAL, REJECT_OLD_VERSION,
+        REJECT_APPROVAL_DENIED,
+    ):
         raise ValueError(f"unknown reject reason {reason}")
     return bytes([reason])
 

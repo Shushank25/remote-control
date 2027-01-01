@@ -95,6 +95,7 @@ object PairingStore {
             if (!saved.lastPingMs.isNaN()) put("lastPingMs", saved.lastPingMs)
             put("lastPath", saved.lastPath)
             put("monitor", saved.monitor)
+            put("phoneId", saved.phoneId)
         }.toString()
 
     private fun savedFromJson(plain: String): Saved? {
@@ -117,6 +118,7 @@ object PairingStore {
                 lastPingMs = p.optDouble("lastPingMs", Double.NaN),
                 lastPath = p.optString("lastPath", ""),
                 monitor = p.optInt("monitor", 0).coerceIn(0, 255),
+                phoneId = p.optString("phoneId", ""),
             )
         } catch (_: Exception) {
             null
@@ -227,6 +229,13 @@ object PairingStore {
     /** Save the chosen monitor index for a saved laptop (#136). */
     fun updateMonitor(ctx: Context, key: String, index: Int): LaptopList {
         val list = loadList(ctx).updateMonitor(key, index)
+        saveList(ctx, list)
+        return list
+    }
+
+    /** Save the phone id the host gave after approval (#58). */
+    fun updatePhoneId(ctx: Context, key: String, phoneId: String): LaptopList {
+        val list = loadList(ctx).updatePhoneId(key, phoneId)
         saveList(ctx, list)
         return list
     }

@@ -26,6 +26,9 @@ from remotecontrol.crypto import (  # noqa: E402
 )
 from remotecontrol.inputs import InputEvent, encode_input  # noqa: E402
 from remotecontrol.protocol import (  # noqa: E402
+    CAP_APPROVAL,
+    CAP_FEEDBACK,
+    CODEC_H264,
     T_HELLO,
     T_HELLO_ACK,
     T_WAKE,
@@ -40,6 +43,8 @@ from remotecontrol.protocol import (  # noqa: E402
     pack_audio_state,
     pack_clipboard_ack,
     pack_clipboard_data,
+    pack_hello,
+    pack_hello_ack,
     pack_idle,
     pack_monitors_result,
     pack_power,
@@ -51,6 +56,7 @@ from remotecontrol.qr import make_qr_matrix, pairing_payload  # noqa: E402
 
 CODE = "123456"
 HOST_ID_HEX = "0011223344556677"
+PHONE_ID_HEX = "0102030405060708"
 SESSION = 0x11223344
 WAKE_SESSION = 0x55667788
 WAKE_TIME_NS = 1_797_000_000_000_000_000
@@ -117,6 +123,15 @@ def main() -> int:
         "key_h2c": key_h2c.hex(),
         "hello_packet": hello_packet.hex(),
         "hello_ack_packet": hello_ack_packet.hex(),
+        "phone_id": PHONE_ID_HEX,
+        "hello_phone_payload": pack_hello(
+            CAP_FEEDBACK | CAP_APPROVAL, (CODEC_H264,),
+            phone_id=bytes.fromhex(PHONE_ID_HEX),
+        ).hex(),
+        "hello_phone_ack_payload": pack_hello_ack(
+            1280, 720, 60, (CAP_FEEDBACK | CAP_APPROVAL, (CODEC_H264,)),
+            phone_id=bytes.fromhex(PHONE_ID_HEX),
+        ).hex(),
         "wake_session": str(WAKE_SESSION),
         "wake_time_ns": str(WAKE_TIME_NS),
         "wake_nonce": WAKE_NONCE_HEX,

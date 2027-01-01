@@ -57,6 +57,7 @@ def _host(path):
     return Host(HostConfig(
         port=0, capture="synthetic", injector="recording", verbose=False,
         pairing_path=str(path), stop_on_close=False,
+        approval_prompt=lambda text: True,
     ))
 
 
@@ -102,6 +103,7 @@ def test_silent_client_is_dropped_after_idle_timeout(tmp_path):
     h = Host(HostConfig(
         port=0, capture="synthetic", injector="recording", verbose=False,
         pairing_path=str(p), stop_on_close=False, idle_timeout=0.4,
+        approval_prompt=lambda text: True,
     ))
     try:
         h.start()

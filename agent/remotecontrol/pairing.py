@@ -64,7 +64,23 @@ def _valid_helper_port(value) -> Optional[int]:
     return None
 
 
-def _validate(host_id: str, code: str, helper_port=None) -> dict:
+def _valid_phones(value) -> list:
+    """Known phone ids: a list of 16 hex character strings, duplicates removed."""
+    if not isinstance(value, list):
+        return []
+    out = []
+    for item in value:
+        text = str(item).strip().lower()
+        try:
+            raw = bytes.fromhex(text)
+        except ValueError:
+            continue
+        if len(raw) == 8 and text not in out:
+            out.append(text)
+    return out
+
+
+def _validate(host_id: str, code: str, helper_port=None, phones=None) -> dict:
     host_id = host_id.strip().lower()
     code = code.strip()
     try:
@@ -78,7 +94,12 @@ def _validate(host_id: str, code: str, helper_port=None) -> dict:
     port = _valid_helper_port(helper_port)
     if port is None:
         port = WAKE_HELPER_PORT
-    return {"host_id": host_id, "code": code, "helper_port": port}
+    return {
+        "host_id": host_id,
+        "code": code,
+        "helper_port": port,
+        "phones": _valid_phones(phones),
+    }
 
 
 def _dpapi_call(protect: bool, data: bytes) -> bytes:
@@ -166,6 +187,7 @@ def read_pairing(path: Optional[Path] = None) -> Optional[dict]:
             str(data.get("host_id", "")),
             str(code or ""),
             data.get("helper_port"),
+            data.get("phones"),
         )
     except (OSError, ValueError):
         return None
@@ -176,19 +198,24 @@ def save_pairing(
     code: str,
     path: Optional[Path] = None,
     helper_port: Optional[int] = None,
+    phones: Optional[list] = None,
 ) -> dict:
     p = Path(path) if path is not None else default_pairing_path()
     port = _valid_helper_port(helper_port)
+    old = read_pairing(p)
     if port is None:
         # Keep the saved helper setting (0 = helper off) when not given.
-        old = read_pairing(p)
         port = old["helper_port"] if old else WAKE_HELPER_PORT
-    info = _validate(host_id, code, port)
+    if phones is None:
+        # Keep the approved phones when the caller does not touch the list.
+        phones = old["phones"] if old else []
+    info = _validate(host_id, code, port, phones)
     p.parent.mkdir(parents=True, exist_ok=True)
     record = {
         "version": 2,
         "host_id": info["host_id"],
         "helper_port": info["helper_port"],
+        "phones": info["phones"],
     }
     protected = _protect_code(info["code"])
     if protected is not None:
@@ -227,6 +254,24 @@ def rotate_code(path: Optional[Path] = None) -> dict:
     info = read_pairing(p)
     host_id = info["host_id"] if info else new_host_id().hex()
     return save_pairing(host_id, generate_pairing_code(), p)
+
+
+def add_known_phone(phone_id_hex: str, path: Optional[Path] = None) -> Optional[dict]:
+    """Add one approved phone id to the saved pairing. None if no valid file."""
+    phone_id = _valid_phones([phone_id_hex])
+    if not phone_id:
+        raise ValueError("phone id must be 16 hex characters")
+    p = Path(path) if path is not None else default_pairing_path()
+    info = read_pairing(p)
+    if info is None:
+        return None
+    phones = list(info["phones"])
+    if phone_id[0] not in phones:
+        phones.append(phone_id[0])
+    return save_pairing(
+        info["host_id"], info["code"], p,
+        helper_port=info["helper_port"], phones=phones,
+    )
 
 
 def set_helper_port(port: int, path: Optional[Path] = None) -> dict:
