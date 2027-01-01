@@ -79,19 +79,30 @@ class SyntheticCapture(CaptureSource):
         return img
 
 
-_DXGI_OK = {}
+# Per monitor: (ok, reason). The reason is empty when ok is True.
+_DXGI_PROBE: dict[int, tuple[bool, str]] = {}
 
 
-def dxgi_available(monitor: int) -> bool:
-    """Test DXGI in a child process, so a hard crash cannot kill the host.
+def _probe_reason(returncode: int, stderr: str) -> str:
+    """One line that tells why the DXGI probe child failed."""
+    lines = [line.strip() for line in (stderr or "").splitlines() if line.strip()]
+    if lines:
+        return lines[-1]
+    code = int(returncode) & 0xFFFFFFFF
+    return f"the probe process ended with code 0x{code:08X} and no message"
+
+
+def dxgi_probe(monitor: int) -> tuple[bool, str]:
+    """Test DXGI in a child process and return (ok, reason).
 
     dxcam can die with an access violation inside comtypes Release() when
     DXGI cannot open the desktop (locked screen, no output, another app holds
     the duplication). That crash cannot be caught in this process. The child
-    exits non-zero (127 on a crash), and the host uses mss instead.
+    exits non-zero on a failure, and the reason comes from its error output,
+    so the host can say why it uses mss instead.
     """
-    if monitor in _DXGI_OK:
-        return _DXGI_OK[monitor]
+    if monitor in _DXGI_PROBE:
+        return _DXGI_PROBE[monitor]
     code = (
         "from remotecontrol.capture import DxgiCapture\n"
         f"c = DxgiCapture({int(monitor)})\n"
@@ -109,15 +120,24 @@ def dxgi_available(monitor: int) -> bool:
             env=env,
             timeout=15,
             stdin=subprocess.DEVNULL,
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
+            capture_output=True,
+            text=True,
+            errors="replace",
             creationflags=flags,
         )
         ok = res.returncode == 0
-    except Exception:
-        ok = False
-    _DXGI_OK[monitor] = ok
-    return ok
+        reason = "" if ok else _probe_reason(res.returncode, res.stderr)
+    except subprocess.TimeoutExpired:
+        ok, reason = False, "the probe did not finish in 15 s"
+    except Exception as exc:
+        ok, reason = False, f"the probe could not start: {exc}"
+    _DXGI_PROBE[monitor] = (ok, reason)
+    return ok, reason
+
+
+def dxgi_available(monitor: int) -> bool:
+    """True when the DXGI probe for this monitor came back ok."""
+    return dxgi_probe(monitor)[0]
 
 
 def _cv2():
@@ -196,8 +216,12 @@ class DxgiCapture(CaptureSource):
             self.left, self.top = place.left, place.top
             frame = self._cam.grab()
             if frame is None:
-                # Headless or locked desktop: fall back to size query.
-                raise RuntimeError("DXGI capture returned no frame; is the screen locked?")
+                # DXGI opened, but no frame came in time. Another app can hold
+                # the screen capture, or the desktop can be locked.
+                raise RuntimeError(
+                    "DXGI gave no frame: another app may hold the screen capture, "
+                    "or the screen is locked"
+                )
             self.height, self.width = frame.shape[:2]
             self._last = frame
             self._target_fps = target_fps
@@ -328,11 +352,21 @@ def create_capture(
     if backend == "synthetic":
         return SyntheticCapture(width, height)
     if backend == "auto":
-        if sys.platform == "win32" and dxgi_available(monitor):
-            try:
-                return DxgiCapture(monitor)
-            except Exception:
-                pass
+        if sys.platform == "win32":
+            ok, reason = dxgi_probe(monitor)
+            if ok:
+                try:
+                    return DxgiCapture(monitor)
+                except Exception as exc:
+                    ok = False
+                    reason = f"{type(exc).__name__}: {exc}"
+                    _DXGI_PROBE[monitor] = (False, reason)
+            if not ok:
+                print(
+                    f"[host] DXGI capture is not used on monitor {monitor}: {reason}. "
+                    "Using mss capture instead.",
+                    flush=True,
+                )
         try:
             return MssCapture(monitor)
         except MonitorError:
