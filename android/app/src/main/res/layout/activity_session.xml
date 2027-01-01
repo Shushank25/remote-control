@@ -719,6 +719,21 @@
                     android:visibility="gone">
 
                     <Button
+                        android:id="@+id/panelViewOnlyButton"
+                        style="@style/ButtonSecondary"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="@string/panel_view_only_off"
+                        android:contentDescription="@string/cd_panel_view_only" />
+
+                    <TextView
+                        style="@style/Caption"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="@dimen/space_2"
+                        android:text="@string/panel_view_only_note" />
+
+                    <Button
                         android:id="@+id/privateButton"
                         style="@style/ButtonSecondary"
                         android:layout_width="match_parent"

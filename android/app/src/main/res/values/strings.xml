@@ -321,6 +321,10 @@
     <string name="panel_middle_click">Middle click</string>
     <string name="cd_panel_middle">Middle mouse button</string>
     <string name="panel_private_note">Blanks the laptop screen during the session.</string>
+    <string name="panel_view_only_off">View only: Off</string>
+    <string name="panel_view_only_on">View only: On</string>
+    <string name="panel_view_only_note">Video plays. The laptop cursor does not move.</string>
+    <string name="cd_panel_view_only">View only: stop touch and key input to the laptop</string>
     <string name="panel_mute_host">Mute host</string>
     <string name="panel_audio_off">Sound: Off</string>
     <string name="panel_audio_on">Sound: On</string>
