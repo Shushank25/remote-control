@@ -59,7 +59,12 @@ data class LaptopList(
     fun upsert(s: Saved): LaptopList {
         val key = laptopKey(s)
         val old = laptops.firstOrNull { laptopKey(it) == key }
-        val entry = if (s.name.isBlank() && old != null) s.copy(name = old.name) else s
+        // The main screen form has no phone id field, so a fresh form save
+        // must keep the id the host gave after approval (#58).
+        val entry = if (old != null) s.copy(
+            name = if (s.name.isBlank()) old.name else s.name,
+            phoneId = if (s.phoneId.isBlank()) old.phoneId else s.phoneId,
+        ) else s
         val rest = laptops.filter { laptopKey(it) != key }
         return copy(laptops = rest + entry, active = key)
     }
