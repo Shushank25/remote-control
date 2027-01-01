@@ -3,8 +3,34 @@ package com.example.remotecontrol
 /** Connection state shown in the session top bar. */
 enum class SessionPill { CONNECTING, CONNECTED, RECONNECTING, OFFLINE }
 
+/** Sound switch state shown in the session panel (#137). */
+enum class AudioPanelState { OFF, ON, UNAVAILABLE }
+
 /** Session events that change the top bar pill. */
 enum class SessionEvent { STARTED, CONNECTED, RETRY, STOPPED }
+
+/** Pages in the session panel. */
+enum class PanelPage { DISPLAY, INPUT, SECURITY, TOOLS, SHORTCUTS, KEYBOARD }
+
+/** Windows shortcuts sent from the shortcuts page (#256). */
+enum class ShortcutAction(val keysym: Int, val modifiers: Int) {
+    COPY(KEY_C, MOD_CTRL),
+    PASTE(KEY_V, MOD_CTRL),
+    CUT(KEY_X, MOD_CTRL),
+    SELECT_ALL(KEY_A, MOD_CTRL),
+    UNDO(KEY_Z, MOD_CTRL),
+    SAVE(KEY_S, MOD_CTRL),
+    START(KEY_SUPER_L, 0),
+    DESKTOP(KEY_D, MOD_SUPER),
+    SWITCH_WINDOWS(KEY_TAB, MOD_ALT),
+    LOCK_SCREEN(KEY_L, MOD_SUPER),
+    CLOSE_WINDOW(KEY_F4, MOD_ALT),
+    SCREEN_SNIP(KEY_S, MOD_SUPER or MOD_SHIFT),
+    ESCAPE(KEY_ESCAPE, 0),
+}
+
+/** One key and the modifiers held around it. */
+data class KeyCombo(val keysym: Int, val modifiers: Int)
 
 /** Pure session screen helpers. No Android framework, so JVM tests cover them. */
 object SessionUi {
@@ -20,6 +46,34 @@ object SessionUi {
 
     /** True when a modifier bit is on. */
     fun modifierOn(current: Int, bit: Int): Boolean = (current and bit) != 0
+
+    /** Win+D: show the laptop desktop. */
+    fun showDesktopCombo(): KeyCombo = KeyCombo(KEY_D, MOD_SUPER)
+
+    /** Alt+Tab: switch windows on the laptop. */
+    fun switchWindowsCombo(): KeyCombo = KeyCombo(KEY_TAB, MOD_ALT)
+
+    /** True when the phone should send a lock action on a clean session end (#258). */
+    fun shouldLockOnLeave(enabled: Boolean, connected: Boolean): Boolean = enabled && connected
+
+    /** Power action to send before close, or null when no lock is wanted. */
+    fun lockActionOnClose(enabled: Boolean, connected: Boolean): Int? =
+        if (shouldLockOnLeave(enabled, connected)) POWER_LOCK else null
+
+    /** Sound switch state from the host AUDIO_STATE byte (#137). */
+    fun audioPanelState(state: Int): AudioPanelState = when (state) {
+        AUDIO_STATE_ON -> AudioPanelState.ON
+        AUDIO_STATE_UNAVAILABLE -> AudioPanelState.UNAVAILABLE
+        else -> AudioPanelState.OFF
+    }
+
+    /** Quality preset index for a frame rate: 20 -> Low, 30 -> Med, 60 -> High, else -1. */
+    fun presetForFps(fps: Int): Int = when (fps) {
+        20 -> 0
+        30 -> 1
+        60 -> 2
+        else -> -1
+    }
 
     /**
      * Decoder gate for the session. A frame gap breaks the reference

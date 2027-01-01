@@ -14,6 +14,13 @@ const val MIME_VIDEO_HEVC = "video/hevc"
 fun videoMime(codec: Int): String =
     if (codec == CODEC_HEVC) MIME_VIDEO_HEVC else MIME_VIDEO_H264
 
+/** Operating rate for MediaFormat.KEY_OPERATING_RATE: stream fps, 15..120 (60 when unset). */
+fun decoderOperatingRate(fps: Int): Int =
+    if (fps <= 0) 60 else fps.coerceIn(15, 120)
+
+/** MediaCodec priority for a live stream: 0 = realtime. */
+const val DECODER_PRIORITY_REALTIME = 0
+
 /** True when this phone has an HEVC decoder. Never throws. */
 fun decoderSupportsHevc(): Boolean = try {
     val list = MediaCodecList(MediaCodecList.REGULAR_CODECS)
@@ -41,6 +48,7 @@ class H264Decoder(
     width: Int,
     height: Int,
     val videoCodec: Int = CODEC_H264,
+    private val fps: Int = 0,
 ) {
     val mime: String = videoMime(videoCodec)
     var codec: MediaCodec = createCodec(width, height)
@@ -51,8 +59,12 @@ class H264Decoder(
         val c = MediaCodec.createDecoderByType(mime)
         val fmt = MediaFormat.createVideoFormat(mime, width, height)
         fmt.setInteger(MediaFormat.KEY_MAX_INPUT_SIZE, 2 * 1024 * 1024)
+        // Realtime priority and the stream frame rate as the operating rate:
+        // the decoder then keeps its buffers small and does not buffer ahead.
+        fmt.setInteger(MediaFormat.KEY_PRIORITY, DECODER_PRIORITY_REALTIME)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             fmt.setInteger(MediaFormat.KEY_LOW_LATENCY, 1)
+            fmt.setInteger(MediaFormat.KEY_OPERATING_RATE, decoderOperatingRate(fps))
         }
         try {
             c.configure(fmt, surface, null, 0)
@@ -64,6 +76,7 @@ class H264Decoder(
             }
             val plain = MediaFormat.createVideoFormat(mime, width, height)
             plain.setInteger(MediaFormat.KEY_MAX_INPUT_SIZE, 2 * 1024 * 1024)
+            plain.setInteger(MediaFormat.KEY_PRIORITY, DECODER_PRIORITY_REALTIME)
             c.configure(plain, surface, null, 0)
         }
         c.start()
