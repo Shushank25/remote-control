@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Notification small icon: the launcher icon screen shape, one white color. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="48"
+    android:viewportHeight="48">
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:fillType="evenOdd"
+        android:pathData="M8,4 H32 A8,8 0 0 1 40,12 V32 A8,8 0 0 1 32,40 H8 A8,8 0 0 1 0,32 V12 A8,8 0 0 1 8,4 Z M14,14 V30 L18.5,25.5 L22.5,32 L26,30.2 L22,23.6 L28,23 Z" />
+</vector>

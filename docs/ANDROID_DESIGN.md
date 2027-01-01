@@ -21,7 +21,13 @@ hex color in a layout or in code.
 | `rc_dim` | `#9BA3AF` | Hint text and captions |
 | `rc_ok` | `#3FB950` | Connected, done |
 | `rc_warn` | `#D29922` | Wait, paused, weak link |
-| `rc_danger` | `#F0555F` | Error, stop, delete |
+| `rc_danger` | `#F0555F` | Error, stop, delete. Bad input field border |
+| `rc_on_accent` | `#FFFFFF` | Text on `rc_accent` |
+| `rc_accent_press` | `#1F4C8DFF` | Ghost button press fill |
+| `rc_accent_spot` | `#404C8DFF` | Spotlight light under the finger on a card |
+| `rc_accent_shine` | `#9CC2FF` | Light band on the title shine |
+| `rc_ripple` | `#33FFFFFF` | Press ripple on a button |
+| `rc_glare` | `#4DFFFFFF` | Glare band on a button press |
 | `rc_panel` | `#EB191C21` | Top bar and control panel over the video |
 | `rc_overlay` | `#99000000` | Stats line background over the video |
 
@@ -68,9 +74,10 @@ Use the styles in `themes.xml` before you write new XML:
 - `KeyButton`, `KeyButtonPrimary`: small keyboard and command buttons on the
   session screen.
 
-Drawables: `bg_card`, `bg_card_selected`, `bg_input`, `bg_chip`, `bg_chip_soft`,
-`bg_btn_primary`, `bg_btn_secondary`, `bg_btn_ghost`, `bg_btn_key`,
-`bg_panel_bottom`, `bg_topbar`, `bg_stats`, `ic_back`.
+Drawables: `bg_card`, `bg_card_selected`, `bg_input`, `bg_input_error`, `bg_chip`,
+`bg_chip_soft`, `bg_btn_primary`, `bg_btn_secondary`, `bg_btn_ghost`, `bg_btn_key`,
+`bg_panel_bottom`, `bg_topbar`, `bg_stats`, `ic_back`. `bg_input_error` is the
+input background with a 1.5 dp `rc_danger` line.
 
 ## Motion
 
@@ -113,7 +120,9 @@ Rules:
 The advanced fields are: host id, laptop name, Tailscale address, relay
 address and room (one row), MAC address and helper port (one row), and the
 LAN wake-up packet check box in a card. The fold keeps the main screen short
-on a small phone. A field error reds the field and puts the field in view.
+on a small phone. A field error reds the field border (`bg_input_error`), shows
+the message under the field, and puts the field in view. The plain `bg_input`
+comes back when the user changes the text or the form is sent again.
 
 ## Session screen layout
 
@@ -163,7 +172,13 @@ animation so the video stays smooth.
   (camera or permission) is danger red, and the message gives the cause.
 - Center: `QrFrameView`, 230 dp square, with four white corner brackets and
   a slow accent scan line. The line stops when the phone has animations off.
-- Bottom: a short footer note and the `Cancel` button (`ButtonSecondary`).
+- Bottom: a short footer note, then a row of two `ButtonSecondary` buttons
+  that take equal width: the Torch button (`qrTorch`) and the `Cancel`
+  button. The Torch button reads `Torch on`. It is disabled until the
+  camera preview is ready. When the flash is on, the text reads `Torch off`.
+  A phone with no flash shows `No flash`, and the button stays disabled.
+  The torch goes off when the user leaves the screen and when a scan
+  succeeds.
 
 A QR code that is not a pairing code is a normal message: the scan goes on.
 

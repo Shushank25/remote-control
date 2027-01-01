@@ -89,6 +89,7 @@ from .protocol import (
     T_AUDIO_STATE,
     T_CAPTURE_SIZE,
     T_CAPTURE_SIZE_RESULT,
+    T_CLIPBOARD_ACK,
     T_CLIPBOARD_DATA,
     T_CLIPBOARD_GET,
     T_CLIPBOARD_SET,
@@ -120,6 +121,7 @@ from .protocol import (
     pack_audio,
     pack_audio_state,
     pack_capture_size_result,
+    pack_clipboard_ack,
     pack_clipboard_data,
     pack_header,
     pack_hello_ack,
@@ -1255,13 +1257,18 @@ class Host:
             except queue.Empty:
                 continue
             if kind == "set":
+                status = CLIPBOARD_STATUS_OK
                 try:
                     self.clipboard.write(text)
                     self.clipboard_sets += 1
                 except ClipboardError as exc:
+                    status = CLIPBOARD_STATUS_ERROR
                     if self.cfg.verbose:
                         print(f"[host] clipboard set failed: {exc}. "
                               "Check the clipboard works on the laptop, then try again.", flush=True)
+                # Ack the SET so the phone knows it arrived and can retry once
+                # if this ack is lost (#127).
+                self._send_control(T_CLIPBOARD_ACK, pack_clipboard_ack(status))
             else:
                 try:
                     data = truncate_utf8(self.clipboard.read())
