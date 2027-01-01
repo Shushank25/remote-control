@@ -9,7 +9,7 @@ import threading
 import time
 import warnings
 from collections import deque
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from typing import Callable, Optional
 
 import numpy as np
@@ -272,16 +272,6 @@ class _PendingApproval:
     phone_id: Optional[bytes]
     started: float
     decision: Optional[bool] = None
-    event: threading.Event = field(default_factory=threading.Event)
-
-
-def _console_approval_prompt(text: str) -> bool:
-    """Default approval prompt: print the question and read one line."""
-    try:
-        answer = input(text)
-    except (EOFError, OSError):
-        return False
-    return answer.strip().lower() in ("y", "yes")
 
 
 @dataclass
@@ -350,7 +340,8 @@ class HostConfig:
     require_approval: Optional[bool] = None
     # Seconds the laptop user has to answer the new-phone prompt.
     approval_timeout: float = 15.0
-    # Callable that asks the user and returns True for yes. None = console.
+    # Optional non-blocking answer hook for tests and embedders. It returns
+    # True for yes. None waits for Host.approve_pending()/deny_pending().
     approval_prompt: Optional[Callable[[str], bool]] = None
 
 
@@ -421,9 +412,7 @@ class Host:
             self.require_approval = bool(self.cfg.require_approval)
         self.known_phones = set(saved_info["phones"]) if saved_info else set()
         self._approval: Optional[_PendingApproval] = None
-        # After a yes, the same address may connect for a short time without
-        # a new prompt. Covers a lost HELLO_ACK and an old phone that retries.
-        self._approved_grace: dict = {}
+        self._approval_lock = threading.Lock()
 
         # Dual-stack UDP socket: IPv4 and IPv6. net.py turns off the Windows
         # WSAECONNRESET report for ICMP port-unreachable from a dead client.
@@ -805,12 +794,6 @@ class Host:
         if not self.require_approval:
             self._accept_hello(addr, pkt, client_caps, phone_id=phone_id)
             return
-        grace = self._approved_grace.get(addr)
-        if grace is not None:
-            if grace[1] > now:
-                self._accept_hello(addr, pkt, client_caps, phone_id=phone_id or grace[0])
-                return
-            self._approved_grace.pop(addr, None)
         if phone_id is not None and phone_id.hex() in self.known_phones:
             self._accept_hello(addr, pkt, client_caps, phone_id=phone_id)
             return
@@ -819,57 +802,80 @@ class Host:
     def _request_approval(self, addr: tuple, pkt: Packet, client_caps, phone_id) -> None:
         """Ask the laptop user about an unknown phone (#58)."""
         now = time.monotonic()
-        req = self._approval
-        if req is not None:
-            if req.addr == addr:
+        same = False
+        with self._approval_lock:
+            req = self._approval
+            if req is not None and req.addr == addr:
                 # Same phone retried HELLO while the prompt is open. Keep the
                 # waiting state and answer with the newest session.
                 req.session = pkt.session
                 req.pkt = pkt
                 req.client_caps = client_caps
                 req.phone_id = phone_id
+                same = True
+        if req is not None:
+            if same:
                 if self._caps_support_approval(client_caps):
                     self._send_hello_reject(addr, pkt.session, REJECT_APPROVAL)
             elif self._caps_support_approval(client_caps):
                 self._send_hello_reject(addr, pkt.session, REJECT_BUSY)
             return
         ip = addr[0]
-        text = f"New phone wants to connect from {ip}. Approve? [y/N] "
+        text = f"New phone wants to connect from {ip}. Approve? [y/N]"
         req = _PendingApproval(
             addr=addr, session=pkt.session, pkt=pkt,
             client_caps=client_caps, phone_id=phone_id, started=now,
         )
-        self._approval = req
+        with self._approval_lock:
+            self._approval = req
         if self.cfg.verbose:
-            print(f"[host] New phone wants to connect from {ip}; waiting for approval", flush=True)
+            print(f"[host] {text}", flush=True)
         # A new phone keeps retrying HELLO and waits on the laptop answer.
         if self._caps_support_approval(client_caps):
             self._send_hello_reject(addr, pkt.session, REJECT_APPROVAL)
-        prompt = self.cfg.approval_prompt or _console_approval_prompt
+        prompt = self.cfg.approval_prompt
+        if prompt is not None:
+            # A test or embedder hook answers off the network thread. The
+            # timeout still runs, so a slow hook cannot hold the host open.
+            def _ask() -> None:
+                try:
+                    answer = bool(prompt(text))
+                except Exception:
+                    answer = False
+                with self._approval_lock:
+                    if self._approval is req:
+                        req.decision = answer
 
-        def _ask() -> None:
-            try:
-                req.decision = bool(prompt(text))
-            except Exception:
-                req.decision = False
-            req.event.set()
+            threading.Thread(target=_ask, name="rc-approve", daemon=True).start()
 
-        threading.Thread(target=_ask, name="rc-approve", daemon=True).start()
+    def approve_pending(self) -> bool:
+        """Approve the open new-phone prompt. False when there is none."""
+        with self._approval_lock:
+            if self._approval is None:
+                return False
+            self._approval.decision = True
+            return True
+
+    def deny_pending(self) -> bool:
+        """Reject the open new-phone prompt. False when there is none."""
+        with self._approval_lock:
+            if self._approval is None:
+                return False
+            self._approval.decision = False
+            return True
 
     def _poll_approval(self) -> None:
         """Finish the open prompt when the user answered or time ran out."""
-        req = self._approval
-        if req is None:
-            return
-        now = time.monotonic()
-        if req.event.is_set():
-            approved = bool(req.decision)
-        elif now - req.started >= self.cfg.approval_timeout:
-            approved = False
-        else:
-            return
-        self._approval = None
-        if approved:
+        with self._approval_lock:
+            req = self._approval
+            if req is None:
+                return
+            decision = req.decision
+            timed_out = time.monotonic() - req.started >= self.cfg.approval_timeout
+            if decision is None and not timed_out:
+                return
+            self._approval = None
+        if decision is True:
             self._finish_approval_yes(req)
         else:
             self._send_hello_reject(req.addr, req.session, REJECT_APPROVAL_DENIED)
@@ -888,8 +894,6 @@ class Host:
                     add_known_phone(hex_id, self.cfg.pairing_path)
                 except (OSError, ValueError):
                     pass
-        if not self._is_relay_addr(req.addr):
-            self._approved_grace[req.addr] = (phone_id, time.monotonic() + 10.0)
         if self.cfg.verbose:
             print(f"[host] new phone from {req.addr[0]} approved", flush=True)
         self._accept_hello(req.addr, req.pkt, req.client_caps, phone_id=phone_id)

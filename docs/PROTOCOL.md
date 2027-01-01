@@ -209,12 +209,14 @@ host answers each retry with `HELLO_REJECT` reason `3` and the phone shows
 `Waiting for approval on the laptop`. On yes, the host gives the phone a new
 random 8-byte id (or keeps one the phone sent), stores it, and sends
 `HELLO_ACK` with that id. On no, or after 15 s, the host sends
-`HELLO_REJECT` reason `5` and stores no id. A known phone connects with no
-prompt. An old phone without `CAP_APPROVAL` gets no waiting reject and needs
-a yes on each connect. A host started with an explicit `--code` keeps the
-old flow with no prompt. After a yes, the same address may connect for 10 s
-without a new prompt (covers a lost `HELLO_ACK`). Over a relay address that
-short grace is not used.
+`HELLO_REJECT` reason `5` and stores no id. The wait ends when the host
+object gets `approve_pending()` or `deny_pending()`; the host CLI reads `y`
+or `n` lines from stdin and calls these methods. Tests and embedders can set
+`HostConfig.approval_prompt`. A known phone connects with no prompt. An old
+phone without `CAP_APPROVAL` gets no waiting reject and needs a yes on each
+connect. There is no address-based grace window: a phone without a stored id
+gets a new prompt on each connect. A host started with an explicit `--code`
+keeps the old flow with no prompt.
 
 ### Feedback packet (STATS)
 

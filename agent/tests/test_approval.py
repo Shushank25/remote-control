@@ -1,9 +1,16 @@
 """Pairing approval (#58): a new phone waits for a yes on the laptop."""
 from __future__ import annotations
 
+import json
+import os
+import queue
 import socket as _socket
+import subprocess
+import sys
 import threading
 import time
+
+import pytest
 
 from remotecontrol.client import PhoneClient
 from remotecontrol.crypto import DIR_C2H, DIR_H2C
@@ -210,6 +217,97 @@ def test_new_phone_timeout_is_rejected(tmp_path):
     finally:
         release.set()
         h.stop()
+
+
+@pytest.mark.real_kdf
+def test_host_cli_console_prompt_approves_new_phone(tmp_path):
+    p = tmp_path / "pairing.json"
+    save_pairing("0011223344556677", "a" * 26, p)
+    agent_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    env = dict(os.environ, RC_PAIRING_FILE=str(p))
+    proc = subprocess.Popen(
+        [
+            sys.executable, "-m", "remotecontrol", "host",
+            "--bind", "127.0.0.1", "--port", "0",
+            "--width", "160", "--height", "120", "--fps", "10",
+            "--capture", "synthetic", "--injector", "recording",
+            "--encoder", "libx264", "--no-keep-awake", "--no-tray",
+            "--no-lan-beacon", "--no-helper", "--no-update-check",
+            "--duration", "20",
+        ],
+        cwd=agent_dir,
+        env=env,
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        text=True,
+        bufsize=1,
+    )
+    lines: queue.Queue = queue.Queue()
+
+    def _read() -> None:
+        assert proc.stdout is not None
+        for line in proc.stdout:
+            lines.put(line)
+
+    threading.Thread(target=_read, daemon=True).start()
+    seen = []
+
+    def _wait_for(needle, timeout=15.0):
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            try:
+                line = lines.get(timeout=0.2)
+            except queue.Empty:
+                continue
+            seen.append(line)
+            if needle in line:
+                return line
+        raise AssertionError(f"missing host output {needle!r}:\n" + "".join(seen))
+
+    c = None
+    try:
+        pairing_line = _wait_for("PAIRING ")
+        info = json.loads(pairing_line.split("PAIRING ", 1)[1])
+        host_ip, _, port_text = info["address"].rpartition(":")
+        c = PhoneClient(
+            host_ip.strip("[]"), int(port_text), info["code"], info["host_id"],
+            decode=False,
+        )
+        result = []
+
+        def _connect() -> None:
+            try:
+                result.append(c.connect(6.0))
+            except Exception as exc:
+                result.append(exc)
+
+        t = threading.Thread(target=_connect, daemon=True)
+        t.start()
+        prompt = _wait_for("Approve? [y/N]")
+        assert "New phone wants to connect" in prompt
+        assert "127.0.0.1" in prompt
+        assert proc.stdin is not None
+        proc.stdin.write("y\n")
+        proc.stdin.flush()
+        t.join(10.0)
+        assert result == [True], result
+        assert c.connected and c.phone_id is not None
+        assert read_pairing(p)["phones"] == [c.phone_id.hex()]
+    finally:
+        if c is not None:
+            c.close()
+        try:
+            if proc.stdin is not None:
+                proc.stdin.close()
+        except OSError:
+            pass
+        proc.terminate()
+        try:
+            proc.wait(timeout=5.0)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+            proc.wait(timeout=5.0)
 
 
 def test_old_phone_without_approval_cap_can_still_connect(tmp_path):

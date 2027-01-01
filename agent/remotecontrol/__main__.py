@@ -141,6 +141,25 @@ def _qr_address(bind: str) -> str:
     return bind
 
 
+def _console_approval_loop(host, stop_event) -> None:
+    """Read console lines and answer the open new-phone prompt (y/n)."""
+    stdin = sys.stdin
+    if stdin is None:
+        return
+    while not stop_event.is_set() and not host.stopped:
+        try:
+            line = stdin.readline()
+        except (OSError, ValueError):
+            return
+        if line == "":
+            return
+        answer = line.strip().lower()
+        if answer in ("y", "yes"):
+            host.approve_pending()
+        elif answer in ("n", "no", ""):
+            host.deny_pending()
+
+
 def cmd_host(args) -> int:
     if getattr(args, "probe_encoders", False):
         print(f"[probe] {args.width}x{args.height} @ {args.fps} fps, "
@@ -291,6 +310,12 @@ def cmd_host(args) -> int:
         window.keep_awake = keep_awake
         window.bridge.keep_awake = keep_awake
     host.start()
+    stdin_stop = threading.Event()
+    if host.require_approval:
+        threading.Thread(
+            target=_console_approval_loop, args=(host, stdin_stop),
+            name="rc-console-approval", daemon=True,
+        ).start()
 
     # Auto-update check (#54): one quiet log line when a newer release exists.
     updater = None
@@ -344,6 +369,7 @@ def cmd_host(args) -> int:
     except KeyboardInterrupt:
         pass
     finally:
+        stdin_stop.set()
         if updater is not None:
             updater.stop()
         if keep_awake:
