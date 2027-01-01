@@ -103,16 +103,108 @@ Checked against the GitHub issues on 2026-12-31.
 ## Progress
 
 - [x] Step 0: sync repos, create issues, close stale issues
-- [ ] Phase 1: #254 session panel
-- [ ] Phase 1: #255 display page
-- [ ] Phase 1: #256 shortcuts grid
-- [ ] Phase 1: #257 keyboard sheet
-- [ ] Phase 1: #261 mini window mode (optional)
-- [ ] Phase 1: #129 view-only mode (optional)
-- [ ] Phase 2: #258 auto-lock after session
-- [ ] Phase 2: #259 capture resolution list
-- [ ] Phase 2: #260 mute host button
-- [ ] Phase 3: audio (#137) — protocol, host capture/encode and Android playback done; real phone audio playback, mute and session-end stop checked (sync and Bluetooth route still open)
-- [ ] Phase 4: file transfer (#138)
-- [ ] Phase 5: input modes (#262) and external devices (#263)
-- [ ] Phase 6: quick launch (#264), saved-card state (#265), relay and PAKE
+- [x] Phase 1: #254 session panel (PR #267, closes #172)
+- [x] Phase 1: #255 display page (PR #268)
+- [x] Phase 1: #256 shortcuts grid (PR #269)
+- [x] Phase 1: #257 keyboard sheet (PR #270)
+- [ ] Phase 1: #261 mini window mode (optional) — open
+- [ ] Phase 1: #129 view-only mode (optional) — open
+- [x] Phase 2: #258 auto-lock after session (PRs #273, #274, #275, #281)
+- [x] Phase 2: #259 capture resolution list (PR #278)
+- [x] Phase 2: #260 mute host button (PR #271)
+- [x] Phase 3: audio (#137) — design (PR #276), protocol (PR #287), host (PR #289), Android (PRs #291, #293). Real phone checked: playback, mute, stop at session end. Still open: sync within 100 ms, Bluetooth route, sound heard by ear
+- [ ] Phase 4: file transfer (#138) — design note done (PR #277); code and pairing approval #58 open
+- [ ] Phase 5: input modes (#262) and external devices (#263) — open
+- [ ] Phase 6: quick launch (#264), saved-card state (#265), relay and PAKE — open
+
+## Open screens plan
+
+Goal: build the screens from the video that the app still misses. Use only
+features the host already has, unless a step below says "protocol". Do not
+add fake buttons (#253 ground rule). One topic per PR.
+
+Order: A1, A2, then B, then C, D, E, F. A1 and A2 need no wire change. They
+close the two open Phase 1 items.
+
+### A1. View-only mode (#129, Phase 1, no wire change)
+- Rule: `ViewOnly` flag in `SessionUi.kt`; `RemoteSession` does not send touch
+  or key input and does not send `T_IDLE(1)` while the flag is on, so video
+  keeps running (issue #129).
+- UI: `View only` toggle in the Security panel page; label `View only: On`
+  and a short note. The rail stays open. Touch on video does nothing.
+- Tests: JVM test for the input drop and the idle rule (SessionUiTest.kt).
+  Real phone check: video plays, laptop cursor does not move.
+- Files: `SessionUi.kt`, `RemoteSession.kt`, `SessionActivity.kt`,
+  `activity_session.xml`, `strings.xml`.
+
+### A2. Mini window mode (#261, Phase 1, no wire change)
+- Manifest: `android:supportsPictureInPicture="true"` and `configChanges`
+  with `smallestScreenSize|screenLayout` on `SessionActivity`.
+- On Back or Home, enter picture-in-picture (API 26+, minSdk is 28). Keep the
+  session alive. If the phone says no, show a short note and keep the normal
+  Back action.
+- The small window shows video only. Actions come back on expand.
+- Tests: JVM test for the enter/leave rule. Real phone check: small window
+  over another app, video continues, expand works, audio keeps playing.
+- Files: `AndroidManifest.xml`, `SessionActivity.kt`, `SessionUi.kt`.
+
+### B. Saved laptop cards: status and online state (#265, Phase 6, no wire change)
+Video: card with laptop name, system, status word, `Open Desktop` and `...`.
+- `MainActivity` already finds hosts with the LAN beacon (`discover()` in
+  `MainActivity.kt`). Use the same beacon for the saved cards: when the host
+  id in a saved entry matches a beacon, show `Online`; else show
+  `Last connected <time>` from the stored last link text (#140).
+- `item_laptop.xml`: add a status TextView and a primary `Connect` button
+  inside the card. The `...` menu has Rename and Delete (existing dialog).
+- Keep the empty state (#185) separate. Title line stays `Saved laptops`.
+- Tests: JVM test in `LaptopListTest.kt` for the status word choice. Real
+  phone check with the test host running and stopped.
+- Files: `item_laptop.xml`, `MainActivity.kt`, `Laptops.kt`, `LaptopListTest.kt`.
+
+### C. File transfer screen (#138, Phase 4, protocol change)
+Video: `File Transfer` in Quick Actions and a transfer list.
+- Step 1: pairing approval (#58) as the security step.
+- Step 2: protocol from `docs/FILE_TRANSFER_DESIGN.md` behind
+  `CAP_FILE_TRANSFER` (`0x08`), off by default, with vectors.
+- Step 3: host save folder, safe names, limits, tests.
+- Step 4: Android screen: a `Files` entry in the session Tools page opens a
+  sheet with Send file (system picker), the active transfer row, progress
+  bar, Cancel and Retry. Never auto-run files.
+- The `Quick Actions` row on the home screen comes last, with only File
+  Transfer, View Mode and Terminal. Add each button only when its step is
+  merged.
+
+### D. Input modes (#262, Phase 5, no wire change)
+Video: Input page with `Touch Mode` / `Cursor Mode`, `Tablet Touch Mode`,
+`Virtual Mouse`, `Show mouse buttons`.
+- Use the existing mouse and key messages. Add the mode switch first
+  (touch acts as mouse now; cursor mode = touch moves a pointer with a
+  tap to click). Then the optional switches. Keep touch mapping correct at
+  every zoom level. JVM tests for the mode rules and zoom mapping.
+
+### E. External devices (#263, Phase 5, no wire change)
+Video: Input page rows for Gamepad, Keyboard, Mouse and Microphone, each
+with `None`.
+- Read `InputDevice` list from Android; show the connected ones. Send key
+  and mouse events from an external keyboard and mouse to the host. Gamepad
+  mapping to keys. Microphone only after the audio work.
+- In the Input page, leave the row out when the phone has no such device.
+
+### F. Quick Launch and Terminal (#264, Phase 6, protocol change)
+Video: `Quick Launch` with `+ Add`, and `Terminal` in Quick Actions.
+- Design and security review first. Host keeps an allowlist. Nothing runs
+  if it is not on the list. New messages behind a new capability flag,
+  with tests and vectors. Read the allowlist in `HELLO_ACK` or a fetch
+  message. Clear warning on the phone before first use.
+- Open with a question to the maintainer. This is the riskiest item.
+
+### Not in this plan
+- Pro items (Custom, 4K, Match Local Display, Universal Screen), auto unlock
+  host, anti-occlusion: no host support or a security review is needed first.
+- Rotate button: the host has no screen rotation action.
+- Mic/emoji swap in the keyboard: not needed for typing text.
+
+### Checks for every step
+Python tests, `scripts/check_testing_counts.py`, `scripts/check_doc_links.py`,
+Android `./gradlew testDebugUnitTest assembleDebug`, and one real phone
+check recorded in `docs/TESTING.md`. Update `CHANGELOG.md` for code changes.
