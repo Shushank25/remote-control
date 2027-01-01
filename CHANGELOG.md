@@ -98,7 +98,7 @@
 - **Error messages say what to do next (#92):** phone and host errors now add one short next step, for example "Not connected yet. Wait for the laptop screen, then try again." and the helper port errors on the laptop.
 
 - **More than one laptop (#24):** the app saves a list of laptops instead of one. Each entry has a name (for example "Home PC") and its own encrypted blob (Android Keystore). New **Saved laptops** button on the main screen: pick one to fill the form, **Rename current**, **Delete current**. The last used laptop still fills in and connects on a fresh launch. An old saved single laptop moves into the list on first read. **Find laptop on this Wi-Fi** loads the saved entry when a beacon host id matches. No third-party libraries. JVM tests in `LaptopListTest.kt`.
-- **Scheduled task at logon (issue #29):** setup_windows.ps1 now offers a scheduled task triggered at logon with highest rights, so the host runs across UAC prompts. Added an  switch to remove the shortcut and tasks.
+- **Scheduled task at logon (issue #29):** `setup_windows.ps1` now offers a scheduled task that starts the host at logon with the highest available rights (`/RL HIGHEST`), so the host starts with an admin token. New `-Uninstall` switch removes the Startup shortcut and the scheduled tasks.
 - **Copy diagnostics (#56):** a `Copy info` button at the end of the keyboard
   row copies a short plain-text block to paste into an issue: app and Android
   version, phone model, host address and port, and the numbers of the session.

@@ -1,16 +1,17 @@
-# Design: Windows service for the host: run at login and across UAC
+# Design: Windows service for the host: start at logon with admin rights
 
 Status: **design only, not implemented.** No code and no wire change yet.
-This document comes from `docs/IDEAS.md` item B5 and issue #29. It is a design note only.
+This document comes from issue #29. It is a design note only.
 The host process and the wire protocol stay as they are until a later issue implements a
 Windows service.
 
 ## Summary
 
 Today the host runs as a normal-user process started from the Windows Startup folder. It works
-in the user session only. If a user logs out or UAC prompts appear, the host stops running.
-A Windows service or scheduled task would let the host start at login and keep running across
-UAC prompts, so the phone can connect even before the user fully logs in.
+in the user session only. If a user logs out, the host stops running.
+A Windows service or scheduled task would let the host start at logon. A task with `/RL HIGHEST`
+starts the host with an admin token at logon, so the host does not stop when a UAC prompt appears.
+It does not make the host "run across UAC prompts" in general.
 
 ## How the host runs today
 
@@ -27,7 +28,7 @@ UAC prompts, so the phone can connect even before the user fully logs in.
 | Aspect                | Windows Service                          | Scheduled Task (at login)                     |
 |-----------------------|------------------------------------------|-----------------------------------------------|
 | **Starts at login**   | No (starts with system boot)             | Yes (can run at user logon)                   |
-| **Runs across UAC**  | Yes, if configured with appropriate      | Yes, runs in the user's session                |
+| **Admin token**       | Yes, if configured with appropriate      | Yes, with `/RL HIGHEST` at logon              |
 |                       | elevation                               |                                               |
 | **Install complexity**| Requires `sc create` + config, admin     | Can use `schtasks` with `/RL LIMITED`,       |
 |                       | privileges                               | less privileged                               |
@@ -37,20 +38,21 @@ UAC prompts, so the phone can connect even before the user fully logs in.
 
 **Recommendation:** Use a scheduled task triggered at logon (not a full service), because:
 - It avoids the complexity of installing/managing a Windows service.
-- It can run in the user session and handle UAC within that session.
+- It runs in the user session. With `/RL HIGHEST` the host starts with an admin token at logon.
 - The existing `scripts/setup_windows.ps1` already creates a Startup shortcut; a scheduled
   task can be added alongside it.
 - `LocalSystem` service would require changing how capture/input works across sessions;
   running as the logged-in user avoids that.
 
-## Session handling across UAC
+## Session handling at logon
 
-- When UAC prompts appear, the host in the user session continues running.
 - The phone can connect to the host as long as the host process is alive.
 - If the host process is killed or the session ends (user logs out), the phone loses
   the connection.
-- A logon-triggered scheduled task keeps the host alive for the duration of the user
-  session, including when UAC prompts appear.
+- A logon-triggered scheduled task starts the host when the user logs in and keeps it alive
+  for the duration of the user session.
+- With `/RL HIGHEST` the host starts with an admin token, so it keeps running while a UAC
+  prompt is open.
 
 **Design note:** The host should check for an existing instance using the instance lock
 (pattern already in `agent/remotecontrol/host.py`). If a host is already running, a new
@@ -73,7 +75,7 @@ logon attempt should not start a second one.
 
 1. **Add a scheduled task** triggered at user logon (not a full Windows service).
    - Use `schtasks /Create /TN "RemoteControl host" /TR "wscript.exe ..." /SC LOGON /RL HIGHEST`
-   - This runs the host at login with the highest available token, enabling UAC handling.
+   - This starts the host at logon with the highest available token (admin rights).
 2. **Update `scripts/setup_windows.ps1`** to optionally add the scheduled task (and remove
    the Startup shortcut if desired, or keep both).
 3. **No wire protocol changes.** The host+phone protocol stays the same.
@@ -88,7 +90,6 @@ logon attempt should not start a second one.
 
 ## References
 
-- `docs/IDEAS.md` item B5
 - `scripts/setup_windows.ps1` — existing install steps
 - `agent/remotecontrol/host.py` — instance lock pattern
 - `AGENTS.md` — workspace rules

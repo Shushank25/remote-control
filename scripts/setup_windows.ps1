@@ -122,19 +122,17 @@ if ($EnableHelper) {
 
 # 5. Auto-start at login
 # Two options: a Startup-folder shortcut (current, default) or a scheduled task
-# triggered at logon with /RL HIGHEST so the host runs across UAC prompts.
+# triggered at logon with /RL HIGHEST so the host starts with an admin token.
 $Startup = [Environment]::GetFolderPath("Startup")
 $Shortcut = Join-Path $Startup "RemoteControl host.lnk"
 $UseTask = $false
-if (-not $NoHelper) {
-    $answer = Read-Host "Use a scheduled task at logon instead of the Startup shortcut? Runs the host across UAC prompts. [y/N]"
-    if ($answer -match "^(y|yes)$") { $UseTask = $true }
-}
+$answer = Read-Host "Use a scheduled task at logon instead of the Startup shortcut? Starts the host with admin rights. [y/N]"
+if ($answer -match "^(y|yes)$") { $UseTask = $true }
 if ($UseTask) {
     try {
         schtasks /Create /TN "RemoteControl host" /TR "wscript.exe `"$Root\scripts\host_hidden.vbs`"" /SC LOGON /RL HIGHEST /F | Out-Null
         if ($LASTEXITCODE -eq 0) {
-            Write-Host "Scheduled task 'RemoteControl host' created: starts at logon with highest rights (runs across UAC)."
+            Write-Host "Scheduled task 'RemoteControl host' created: starts at logon with admin rights (/RL HIGHEST)."
         } else {
             Write-Host "Could not create the scheduled task. Falling back to the Startup shortcut."
             $UseTask = $false
