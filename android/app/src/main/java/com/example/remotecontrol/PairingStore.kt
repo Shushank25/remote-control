@@ -27,6 +27,7 @@ object PairingStore {
     private const val KEY_BLOB = "laptop"
     private const val KEY_LIST = "laptops"
     private const val KEY_QUALITY = "quality_index"
+    private const val KEY_PHONE_ID = "phone_id"
     private const val KEYSTORE = "AndroidKeyStore"
     private const val ALIAS = "rc_pairing_key"
 
@@ -95,7 +96,6 @@ object PairingStore {
             if (!saved.lastPingMs.isNaN()) put("lastPingMs", saved.lastPingMs)
             put("lastPath", saved.lastPath)
             put("monitor", saved.monitor)
-            put("phoneId", saved.phoneId)
         }.toString()
 
     private fun savedFromJson(plain: String): Saved? {
@@ -118,7 +118,6 @@ object PairingStore {
                 lastPingMs = p.optDouble("lastPingMs", Double.NaN),
                 lastPath = p.optString("lastPath", ""),
                 monitor = p.optInt("monitor", 0).coerceIn(0, 255),
-                phoneId = p.optString("phoneId", ""),
             )
         } catch (_: Exception) {
             null
@@ -233,13 +232,6 @@ object PairingStore {
         return list
     }
 
-    /** Save the phone id the host gave after approval (#58). */
-    fun updatePhoneId(ctx: Context, key: String, phoneId: String): LaptopList {
-        val list = loadList(ctx).updatePhoneId(key, phoneId)
-        saveList(ctx, list)
-        return list
-    }
-
     /** Old single-laptop API: save the active laptop. */
     /** Clamp a stored quality index to the available presets. */
     fun sanitizeQualityIndex(value: Int, presetCount: Int, default: Int = 2): Int =
@@ -260,6 +252,19 @@ object PairingStore {
     fun resetQualityIndex(ctx: Context) {
         ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
             .remove(KEY_QUALITY).apply()
+    }
+
+    /** Phone id (16 hex chars) sent in HELLO for pairing approval (#58).
+     *  Made once and kept, so the laptop asks the user only the first time. */
+    fun phoneIdHex(ctx: Context): String {
+        val prefs = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val saved = prefs.getString(KEY_PHONE_ID, null)
+        if (!saved.isNullOrEmpty() && saved.length == 16) return saved
+        val bytes = ByteArray(8)
+        java.security.SecureRandom().nextBytes(bytes)
+        val hex = bytes.joinToString("") { "%02x".format(it) }
+        prefs.edit().putString(KEY_PHONE_ID, hex).apply()
+        return hex
     }
 
     fun loadAutoLockOnLeave(ctx: Context): Boolean =

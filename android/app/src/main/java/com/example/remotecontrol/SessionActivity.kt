@@ -124,8 +124,6 @@ class SessionActivity : Activity() {
     private var qualityIndex = 2
     // #136: monitor saved for this laptop. 0 = main monitor.
     private var monitorIndex = 0
-    // #58: phone id given by the host after approval.
-    private var phoneIdHex = ""
 
     private var videoW = 16
     private var videoH = 9
@@ -262,7 +260,6 @@ class SessionActivity : Activity() {
         try {
             val active = PairingStore.loadList(this).activeLaptop()
             monitorIndex = active?.monitor ?: 0
-            phoneIdHex = active?.phoneId ?: ""
             if (active != null) laptopLabel = laptopName(active)
         } catch (_: Exception) {
         }
@@ -817,21 +814,9 @@ class SessionActivity : Activity() {
             }
         }
 
-        override fun onApprovalWait() {
+        override fun onApprovalPending() {
             mainHandler.post {
-                if (!destroyed) showConnect(getString(R.string.connect_waiting_approval))
-            }
-        }
-
-        override fun onPhoneId(phoneIdHex: String) {
-            mainHandler.post {
-                if (destroyed || phoneIdHex == this@SessionActivity.phoneIdHex) return@post
-                this@SessionActivity.phoneIdHex = phoneIdHex
-                try {
-                    val key = hostId.ifBlank { "$host:$port" }
-                    PairingStore.updatePhoneId(this@SessionActivity, key, phoneIdHex)
-                } catch (_: Exception) {
-                }
+                if (!destroyed) showConnect(getString(R.string.connect_phase_approval))
             }
         }
 
@@ -1035,8 +1020,10 @@ class SessionActivity : Activity() {
     }
 
     private fun createSession(): RemoteSession =
-        RemoteSession(host, port, code, hostId, sessionListener, relayHost, relayPort, room, phoneIdHex)
-            .also { it.preferredMonitor = monitorIndex }
+        RemoteSession(
+            host, port, code, hostId, sessionListener, relayHost, relayPort, room,
+            PairingStore.phoneIdHex(this),
+        ).also { it.preferredMonitor = monitorIndex }
 
     private fun scheduleReconnect(message: String) {
         if (destroyed || pairingRejected || reconnectScheduled) return

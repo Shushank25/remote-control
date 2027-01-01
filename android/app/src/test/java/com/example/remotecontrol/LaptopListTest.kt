@@ -165,26 +165,6 @@ class LaptopListTest {
     }
 
     @Test
-    fun upsertKeepsPhoneIdFromApproval() {
-        val a = pc("A", "aaaaaaaaaaaaaaaa")
-        val key = laptopKey(a)
-        val approved = LaptopList().upsert(a).updatePhoneId(key, "0123456789abcdef")
-        assertEquals("0123456789abcdef", approved.activeLaptop()?.phoneId)
-        // The main screen form save builds a fresh entry with no phone id.
-        val resaved = approved.upsert(savedFromForm(
-            name = "", host = "192.168.1.20", portText = "47800", code = "abcdef",
-            hostId = "aaaaaaaaaaaaaaaa", mac = "", helperPortText = "47822",
-            tailscale = "", lanFallback = false, relay = "", room = "",
-        ))
-        assertEquals("0123456789abcdef", resaved.activeLaptop()?.phoneId)
-        // The id survives the JSON round trip and a new id replaces it.
-        val back = LaptopList.fromJson(resaved.toJson())!!
-        assertEquals("0123456789abcdef", back.activeLaptop()?.phoneId)
-        val rotated = resaved.updatePhoneId(key, "fedcba9876543210")
-        assertEquals("fedcba9876543210", rotated.activeLaptop()?.phoneId)
-    }
-
-    @Test
     fun clearAllForgetsEveryLaptop() {
         val list = LaptopList().upsert(pc("A", "aaaaaaaaaaaaaaaa")).upsert(pc("B", "bbbbbbbbbbbbbbbb"))
         val cleared = list.clearAll()

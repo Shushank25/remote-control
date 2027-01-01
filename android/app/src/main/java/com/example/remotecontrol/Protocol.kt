@@ -122,7 +122,6 @@ const val CAP_REJECT_REASON = 0x02
 const val CAP_AUDIO = 0x04
 const val CAP_FILE_TRANSFER = 0x08
 const val CAP_FEC = 0x10
-const val CAP_APPROVAL = 0x20
 const val CAP_CAPTURE_SIZE = 0x40
 
 const val CODEC_H264 = 1
@@ -132,11 +131,6 @@ const val REJECT_BAD_CODE = 1
 const val REJECT_BUSY = 2
 const val REJECT_APPROVAL = 3
 const val REJECT_OLD_VERSION = 4
-const val REJECT_APPROVAL_DENIED = 5
-
-// Phone id: 8 random bytes the host gives on the first approved connect.
-// HELLO and HELLO_ACK carry it after the capability block when CAP_APPROVAL is set.
-const val PHONE_ID_SIZE = 8
 
 data class Caps(val flags: Int, val codecs: List<Int>)
 
@@ -163,32 +157,26 @@ fun unpackCaps(data: ByteArray, offset: Int = 0): Caps? {
     return Caps(flags, codecs)
 }
 
-/** HELLO payload: protocol version byte + capability block + optional phone id. */
+/** HELLO payload: protocol version byte + capability block. */
 fun packHello(
     flags: Int = CAP_FEEDBACK or CAP_REJECT_REASON,
     codecs: List<Int> = listOf(CODEC_H264),
     phoneId: ByteArray? = null,
 ): ByteArray {
     val base = byteArrayOf(PROTO_VERSION.toByte()) + packCaps(flags, codecs)
-    if (phoneId != null && phoneId.size == PHONE_ID_SIZE && (flags and CAP_APPROVAL) != 0) {
-        return base + phoneId
-    }
-    return base
+    // Pairing approval (#58): 8-byte phone id after the capability block.
+    // Old hosts ignore it; a null id sends the old HELLO.
+    if (phoneId == null) return base
+    require(phoneId.size == PHONE_ID_SIZE) { "phone id must be 8 bytes" }
+    return base + phoneId
 }
+
+const val PHONE_ID_SIZE = 8
 
 /** Returns (protocol version, caps); caps is null for an old phone. */
 fun parseHello(payload: ByteArray): Pair<Int, Caps?> {
     if (payload.isEmpty()) return 0 to null
     return (payload[0].toInt() and 0xFF) to unpackCaps(payload, 1)
-}
-
-/** Phone id from a HELLO payload, or null for an old phone or a phone with no id yet. */
-fun helloPhoneId(payload: ByteArray): ByteArray? {
-    val (_, caps) = parseHello(payload)
-    if (caps == null || (caps.flags and CAP_APPROVAL) == 0) return null
-    val offset = 1 + CAPS_HEAD_SIZE + caps.codecs.size
-    if (payload.size - offset != PHONE_ID_SIZE) return null
-    return payload.copyOfRange(offset, payload.size)
 }
 
 /** Capabilities both sides support, or null when the phone sent none. */
@@ -206,24 +194,13 @@ fun pickCodec(caps: Caps?): Int =
 fun clientCodecs(hevcSupported: Boolean): List<Int> =
     if (hevcSupported) listOf(CODEC_H264, CODEC_HEVC) else listOf(CODEC_H264)
 
-fun packHelloAck(
-    width: Int,
-    height: Int,
-    fps: Int,
-    caps: Caps? = null,
-    phoneId: ByteArray? = null,
-): ByteArray {
+fun packHelloAck(width: Int, height: Int, fps: Int, caps: Caps? = null): ByteArray {
     val b = ByteArray(7)
     putU16(b, 0, width)
     putU16(b, 2, height)
     putU16(b, 4, fps)
     b[6] = 0
-    if (caps == null) return b
-    val base = b + packCaps(caps.flags, caps.codecs)
-    if (phoneId != null && phoneId.size == PHONE_ID_SIZE && (caps.flags and CAP_APPROVAL) != 0) {
-        return base + phoneId
-    }
-    return base
+    return if (caps == null) b else b + packCaps(caps.flags, caps.codecs)
 }
 
 data class HelloAck(val width: Int, val height: Int, val fps: Int, val caps: Caps?)
@@ -235,19 +212,9 @@ fun unpackHelloAck(payload: ByteArray): HelloAck {
     return HelloAck(u16(payload, 0), u16(payload, 2), u16(payload, 4), caps)
 }
 
-/** Phone id from a HELLO_ACK payload, or null when the host sent none. */
-fun helloAckPhoneId(payload: ByteArray): ByteArray? {
-    if (payload.size <= 7) return null
-    val caps = unpackCaps(payload, 7) ?: return null
-    if ((caps.flags and CAP_APPROVAL) == 0) return null
-    val offset = 7 + CAPS_HEAD_SIZE + caps.codecs.size
-    if (payload.size - offset != PHONE_ID_SIZE) return null
-    return payload.copyOfRange(offset, payload.size)
-}
-
 /** HELLO_REJECT reason byte, sent after the 20-byte plaintext header. */
 fun packRejectReason(reason: Int): ByteArray {
-    if (reason !in REJECT_BAD_CODE..REJECT_APPROVAL_DENIED) {
+    if (reason !in REJECT_BAD_CODE..REJECT_OLD_VERSION) {
         throw ProtocolException("unknown reject reason $reason")
     }
     return byteArrayOf(reason.toByte())

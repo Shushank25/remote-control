@@ -10,7 +10,7 @@ import time
 import warnings
 from collections import deque
 from dataclasses import dataclass
-from typing import Callable, Optional
+from typing import Optional
 
 import numpy as np
 
@@ -52,8 +52,9 @@ from .inputs import (
 from .net import format_hostport, open_udp, resolve_host
 from .pacer import pace_plan, send_paced
 from .pairing import (
-    add_known_phone,
+    approve_phone,
     load_or_create_pairing,
+    read_approved_phones,
     read_pairing,
     rotate_code,
 )
@@ -72,7 +73,6 @@ from .protocol import (
     AUDIO_STATE_OFF,
     AUDIO_STATE_ON,
     AUDIO_STATE_UNAVAILABLE,
-    CAP_APPROVAL,
     CAP_AUDIO,
     CAP_CAPTURE_SIZE,
     CAP_FEC,
@@ -88,7 +88,6 @@ from .protocol import (
     DEFAULT_MTU,
     HEADER_SIZE,
     REJECT_APPROVAL,
-    REJECT_APPROVAL_DENIED,
     REJECT_BAD_CODE,
     REJECT_BUSY,
     STATS_BITRATE_MAX,
@@ -126,7 +125,6 @@ from .protocol import (
     ProtocolError,
     SecureChannel,
     fragment_frame,
-    hello_phone_id,
     negotiate_caps,
     pack_audio,
     pack_audio_state,
@@ -140,6 +138,7 @@ from .protocol import (
     pack_private,
     pack_reject_reason,
     parse_hello,
+    parse_hello_phone,
     pick_codec,
     truncate_utf8,
     unpack_audio_config,
@@ -156,10 +155,11 @@ from .stats import SampleSet
 
 # Capabilities the host supports. HELLO_ACK carries the ones both sides
 # share, so an old phone (no capability block) gets the short 7-byte ack.
-HOST_CAPS_FLAGS = (
-    CAP_FEEDBACK | CAP_REJECT_REASON | CAP_AUDIO | CAP_FEC | CAP_CAPTURE_SIZE
-    | CAP_APPROVAL
-)
+HOST_CAPS_FLAGS = CAP_FEEDBACK | CAP_REJECT_REASON | CAP_AUDIO | CAP_FEC | CAP_CAPTURE_SIZE
+
+# Pairing approval (#58): an unknown phone id waits this long for the user
+# to approve it on the laptop. The phone repeats HELLO during the wait.
+APPROVAL_TIMEOUT_S = 60.0
 
 # Rate control (Phase 2): forced keyframes are at least this far apart, so a
 # flood of keyframe requests cannot force a keyframe on every frame.
@@ -263,18 +263,6 @@ def _jank_cause(capture: dict, encode: dict, fps: int) -> str:
 
 
 @dataclass
-class _PendingApproval:
-    """One new phone waiting for a yes or no on the laptop."""
-    addr: tuple
-    session: int
-    pkt: Packet
-    client_caps: object
-    phone_id: Optional[bytes]
-    started: float
-    decision: Optional[bool] = None
-
-
-@dataclass
 class HostConfig:
     bind: str = "127.0.0.1"
     port: int = 47800
@@ -335,14 +323,6 @@ class HostConfig:
     audio_capture: Optional[object] = None
     # Opus encoder from the allowlist (libopus only).
     audio_encoder: str = "libopus"
-    # Pairing approval (#58): a new phone waits for a yes on the laptop.
-    # None = on when the host uses the saved pairing file, off otherwise.
-    require_approval: Optional[bool] = None
-    # Seconds the laptop user has to answer the new-phone prompt.
-    approval_timeout: float = 15.0
-    # Optional non-blocking answer hook for tests and embedders. It returns
-    # True for yes. None waits for Host.approve_pending()/deny_pending().
-    approval_prompt: Optional[Callable[[str], bool]] = None
 
 
 class Host:
@@ -403,16 +383,18 @@ class Host:
         # the 128-bit token, not by this.
         self._hello_failures: dict = {}
         self._hello_blocked_until: dict = {}
+        # Pairing approval (#58): known phone ids (hex) and the one request
+        # that waits for the user. Empty when no pairing file is used.
+        self._approved_phones: set = (
+            set(read_approved_phones(self.cfg.pairing_path))
+            if self.cfg.pairing_path else set()
+        )
+        self._pending_approval: Optional[dict] = None
+        # Last phone id that was refused on the laptop; it gets REJECT_BAD_CODE.
+        self._denied_phone: Optional[str] = None
+        self._approval_lock = threading.Lock()
         # Negotiated capabilities of the current session, None for an old phone.
         self.session_caps = None
-        # Pairing approval (#58): known phone ids and the pending prompt.
-        if self.cfg.require_approval is None:
-            self.require_approval = bool(self.cfg.pairing_path) and not self.cfg.code
-        else:
-            self.require_approval = bool(self.cfg.require_approval)
-        self.known_phones = set(saved_info["phones"]) if saved_info else set()
-        self._approval: Optional[_PendingApproval] = None
-        self._approval_lock = threading.Lock()
 
         # Dual-stack UDP socket: IPv4 and IPv6. net.py turns off the Windows
         # WSAECONNRESET report for ICMP port-unreachable from a dead client.
@@ -755,15 +737,6 @@ class Host:
             return
         self._send_to(client, chan.seal(ptype, payload))
 
-    def _send_hello_reject(self, addr: tuple, session: int, reason: int) -> None:
-        """Plaintext header + reason byte, with the session of the bad HELLO."""
-        reject = Packet(type=T_HELLO_REJECT, session=session, seq=0)
-        self._send_to(addr, pack_header(reject) + pack_reject_reason(reason))
-
-    @staticmethod
-    def _caps_support_approval(caps) -> bool:
-        return caps is not None and bool(caps[0] & CAP_APPROVAL)
-
     def _handle_hello(self, data: bytes, addr: tuple, pkt: Packet) -> None:
         with self._state_lock:
             same = self.session == pkt.session and self.client_addr == addr
@@ -786,120 +759,13 @@ class Host:
             # Plaintext header + reason byte so the phone can stop retrying a
             # bad code without the host revealing anything about the real code.
             # It is not encrypted because the phone's key is wrong.
-            self._send_hello_reject(addr, pkt.session, REJECT_BAD_CODE)
+            reject = Packet(type=T_HELLO_REJECT, session=pkt.session, seq=0)
+            self._send_to(addr, pack_header(reject) + pack_reject_reason(REJECT_BAD_CODE))
             return
         self._hello_failures.pop(ip, None)
+        if not self._check_phone_approval(hello_plain, pkt.session, addr):
+            return
         client_caps = parse_hello(hello_plain)[1]
-        phone_id = hello_phone_id(hello_plain)
-        if not self.require_approval:
-            self._accept_hello(addr, pkt, client_caps, phone_id=phone_id)
-            return
-        if phone_id is not None and phone_id.hex() in self.known_phones:
-            self._accept_hello(addr, pkt, client_caps, phone_id=phone_id)
-            return
-        self._request_approval(addr, pkt, client_caps, phone_id)
-
-    def _request_approval(self, addr: tuple, pkt: Packet, client_caps, phone_id) -> None:
-        """Ask the laptop user about an unknown phone (#58)."""
-        now = time.monotonic()
-        same = False
-        with self._approval_lock:
-            req = self._approval
-            if req is not None and req.addr == addr:
-                # Same phone retried HELLO while the prompt is open. Keep the
-                # waiting state and answer with the newest session.
-                req.session = pkt.session
-                req.pkt = pkt
-                req.client_caps = client_caps
-                req.phone_id = phone_id
-                same = True
-        if req is not None:
-            if same:
-                if self._caps_support_approval(client_caps):
-                    self._send_hello_reject(addr, pkt.session, REJECT_APPROVAL)
-            elif self._caps_support_approval(client_caps):
-                self._send_hello_reject(addr, pkt.session, REJECT_BUSY)
-            return
-        ip = addr[0]
-        text = f"New phone wants to connect from {ip}. Approve? [y/N]"
-        req = _PendingApproval(
-            addr=addr, session=pkt.session, pkt=pkt,
-            client_caps=client_caps, phone_id=phone_id, started=now,
-        )
-        with self._approval_lock:
-            self._approval = req
-        if self.cfg.verbose:
-            print(f"[host] {text}", flush=True)
-        # A new phone keeps retrying HELLO and waits on the laptop answer.
-        if self._caps_support_approval(client_caps):
-            self._send_hello_reject(addr, pkt.session, REJECT_APPROVAL)
-        prompt = self.cfg.approval_prompt
-        if prompt is not None:
-            # A test or embedder hook answers off the network thread. The
-            # timeout still runs, so a slow hook cannot hold the host open.
-            def _ask() -> None:
-                try:
-                    answer = bool(prompt(text))
-                except Exception:
-                    answer = False
-                with self._approval_lock:
-                    if self._approval is req:
-                        req.decision = answer
-
-            threading.Thread(target=_ask, name="rc-approve", daemon=True).start()
-
-    def approve_pending(self) -> bool:
-        """Approve the open new-phone prompt. False when there is none."""
-        with self._approval_lock:
-            if self._approval is None:
-                return False
-            self._approval.decision = True
-            return True
-
-    def deny_pending(self) -> bool:
-        """Reject the open new-phone prompt. False when there is none."""
-        with self._approval_lock:
-            if self._approval is None:
-                return False
-            self._approval.decision = False
-            return True
-
-    def _poll_approval(self) -> None:
-        """Finish the open prompt when the user answered or time ran out."""
-        with self._approval_lock:
-            req = self._approval
-            if req is None:
-                return
-            decision = req.decision
-            timed_out = time.monotonic() - req.started >= self.cfg.approval_timeout
-            if decision is None and not timed_out:
-                return
-            self._approval = None
-        if decision is True:
-            self._finish_approval_yes(req)
-        else:
-            self._send_hello_reject(req.addr, req.session, REJECT_APPROVAL_DENIED)
-            if self.cfg.verbose:
-                print(f"[host] new phone from {req.addr[0]} was not approved", flush=True)
-
-    def _finish_approval_yes(self, req: _PendingApproval) -> None:
-        # The first approved HELLO of a phone gets a new random id and saves it.
-        phone_id = None
-        if self._caps_support_approval(req.client_caps):
-            phone_id = req.phone_id or new_host_id()
-            hex_id = phone_id.hex()
-            self.known_phones.add(hex_id)
-            if self.cfg.pairing_path:
-                try:
-                    add_known_phone(hex_id, self.cfg.pairing_path)
-                except (OSError, ValueError):
-                    pass
-        if self.cfg.verbose:
-            print(f"[host] new phone from {req.addr[0]} approved", flush=True)
-        self._accept_hello(req.addr, req.pkt, req.client_caps, phone_id=phone_id)
-
-    def _accept_hello(self, addr: tuple, pkt: Packet, client_caps,
-                      phone_id: Optional[bytes] = None) -> None:
         if self.cfg.verbose:
             c_flags, c_codecs = client_caps if client_caps is not None else (0, ())
             print(
@@ -926,10 +792,6 @@ class Host:
                 f"({self.encoder.name}), FEC {'on' if fec_on else 'off'}",
                 flush=True,
             )
-        cand = SecureChannel(self.master, pkt.session, DIR_C2H)
-        ack_phone_id = (
-            phone_id if self._caps_support_approval(session_caps) else None
-        )
         with self._state_lock:
             self.session = pkt.session
             self.c2h = cand
@@ -959,11 +821,95 @@ class Host:
             print(f"[host] path: {self.path}", flush=True)
         self._send_control(
             T_HELLO_ACK,
-            pack_hello_ack(
-                self.width, self.height, self.cfg.fps, session_caps,
-                phone_id=ack_phone_id,
-            ),
+            pack_hello_ack(self.width, self.height, self.cfg.fps, session_caps),
         )
+
+    def _check_phone_approval(self, hello_plain: bytes, session: int, addr: tuple) -> bool:
+        """True when this HELLO may go on. Unknown phone ids wait (#58)."""
+        if not self.cfg.pairing_path:
+            return True
+        raw = parse_hello_phone(hello_plain)
+        if raw is None:
+            # Old phone: no phone id, keep the current single-code flow.
+            return True
+        pid = raw.hex()
+        now = time.monotonic()
+        with self._approval_lock:
+            if pid in self._approved_phones:
+                return True
+            if pid == self._denied_phone:
+                reason = REJECT_BAD_CODE
+            else:
+                p = self._pending_approval
+                if p is not None and p["phone_id"] == pid:
+                    if now >= p["deadline"]:
+                        # Nobody approved this phone in time: refuse it.
+                        self._pending_approval = None
+                        self._denied_phone = pid
+                        reason = REJECT_BAD_CODE
+                    else:
+                        reason = REJECT_APPROVAL
+                elif p is None or now >= p["deadline"]:
+                    self._pending_approval = {
+                        "phone_id": pid,
+                        "addr": addr,
+                        "deadline": now + APPROVAL_TIMEOUT_S,
+                    }
+                    if self.cfg.verbose:
+                        print(
+                            f"[host] new phone wants to connect: {pid}. "
+                            "Approve it in the host window or with: "
+                            f"pairing --approve {pid}",
+                            flush=True,
+                        )
+                    reason = REJECT_APPROVAL
+                else:
+                    # Another phone is already waiting for approval.
+                    reason = REJECT_BUSY
+        reject = Packet(type=T_HELLO_REJECT, session=session, seq=0)
+        self._send_to(addr, pack_header(reject) + pack_reject_reason(reason))
+        return False
+
+    def pending_approval(self) -> Optional[dict]:
+        """The phone waiting for approval, or None. Drops it after the timeout."""
+        with self._approval_lock:
+            p = self._pending_approval
+            if p is None:
+                return None
+            left = p["deadline"] - time.monotonic()
+            if left <= 0:
+                self._pending_approval = None
+                return None
+            return {"phone_id": p["phone_id"], "seconds_left": round(left, 1)}
+
+    def approve_pending(self) -> Optional[str]:
+        """Approve the phone that is waiting. Returns its id, or None."""
+        with self._approval_lock:
+            p = self._pending_approval
+            if p is None:
+                return None
+            pid = p["phone_id"]
+            self._pending_approval = None
+            self._approved_phones.add(pid)
+            self._denied_phone = None
+        if self.cfg.pairing_path:
+            approve_phone(pid, self.cfg.pairing_path)
+        if self.cfg.verbose:
+            print(f"[host] phone approved: {pid}", flush=True)
+        return pid
+
+    def deny_pending(self) -> Optional[str]:
+        """Refuse the phone that is waiting. Returns its id, or None."""
+        with self._approval_lock:
+            p = self._pending_approval
+            if p is None:
+                return None
+            pid = p["phone_id"]
+            self._pending_approval = None
+            self._denied_phone = pid
+        if self.cfg.verbose:
+            print(f"[host] phone denied: {pid}", flush=True)
+        return pid
 
     def _note_hello_failure(self, ip: str, now: float) -> None:
         q = self._hello_failures.setdefault(ip, deque())
@@ -982,7 +928,6 @@ class Host:
             try:
                 data, addr = self.sock.recvfrom(65535)
             except socket.timeout:
-                self._poll_approval()
                 continue
             except ConnectionResetError:
                 continue
@@ -995,7 +940,6 @@ class Host:
             except Exception as exc:  # keep the agent alive on bad packets
                 if self.cfg.verbose:
                     print(f"[host] datagram error: {exc!r}")
-            self._poll_approval()
 
     def _is_relay_addr(self, addr: tuple) -> bool:
         """True when session packets come through the relay, not directly."""

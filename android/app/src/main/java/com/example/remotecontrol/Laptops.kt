@@ -24,8 +24,6 @@ data class Saved(
     val lastPath: String = "",
     // Chosen laptop monitor (#136). 0 = the main monitor.
     val monitor: Int = 0,
-    // Phone id given by the host after approval (#58). Empty until approved.
-    val phoneId: String = "",
 )
 
 /** Stable key for a laptop: the host id when known, else host and port. */
@@ -59,12 +57,7 @@ data class LaptopList(
     fun upsert(s: Saved): LaptopList {
         val key = laptopKey(s)
         val old = laptops.firstOrNull { laptopKey(it) == key }
-        // The main screen form has no phone id field, so a fresh form save
-        // must keep the id the host gave after approval (#58).
-        val entry = if (old != null) s.copy(
-            name = if (s.name.isBlank()) old.name else s.name,
-            phoneId = if (s.phoneId.isBlank()) old.phoneId else s.phoneId,
-        ) else s
+        val entry = if (s.name.isBlank() && old != null) s.copy(name = old.name) else s
         val rest = laptops.filter { laptopKey(it) != key }
         return copy(laptops = rest + entry, active = key)
     }
@@ -110,12 +103,6 @@ data class LaptopList(
             copy(laptops = laptops.map { if (laptopKey(it) == key) it.copy(monitor = index) else it })
         else this
 
-    /** Save the phone id the host gave after approval (#58). */
-    fun updatePhoneId(key: String, phoneId: String): LaptopList =
-        if (phoneId.length == PHONE_ID_SIZE * 2 && laptops.any { laptopKey(it) == key })
-            copy(laptops = laptops.map { if (laptopKey(it) == key) it.copy(phoneId = phoneId) else it })
-        else this
-
     fun toJson(): String {
         val arr = JSONArray()
         for (s in laptops) {
@@ -136,7 +123,6 @@ data class LaptopList(
                     if (!s.lastPingMs.isNaN()) put("lastPingMs", s.lastPingMs)
                     put("lastPath", s.lastPath)
                     put("monitor", s.monitor)
-                    put("phoneId", s.phoneId)
                 }
             )
         }
@@ -177,7 +163,6 @@ data class LaptopList(
                             lastPingMs = p.optDouble("lastPingMs", Double.NaN),
                             lastPath = p.optString("lastPath", ""),
                             monitor = p.optInt("monitor", 0).coerceIn(0, 255),
-                            phoneId = p.optString("phoneId", ""),
                         )
                     )
                 }

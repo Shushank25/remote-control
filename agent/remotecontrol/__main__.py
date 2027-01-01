@@ -28,6 +28,7 @@ from .host import Host, HostConfig
 from .net import format_hostport
 from .pairing import (
     acquire_instance_lock,
+    approve_phone,
     default_pairing_path,
     load_or_create_pairing,
     rotate_code,
@@ -139,25 +140,6 @@ def _qr_address(bind: str) -> str:
     if bind == "::":
         return lan_ipv6() or lan_ipv4()
     return bind
-
-
-def _console_approval_loop(host, stop_event) -> None:
-    """Read console lines and answer the open new-phone prompt (y/n)."""
-    stdin = sys.stdin
-    if stdin is None:
-        return
-    while not stop_event.is_set() and not host.stopped:
-        try:
-            line = stdin.readline()
-        except (OSError, ValueError):
-            return
-        if line == "":
-            return
-        answer = line.strip().lower()
-        if answer in ("y", "yes"):
-            host.approve_pending()
-        elif answer in ("n", "no", ""):
-            host.deny_pending()
 
 
 def cmd_host(args) -> int:
@@ -310,12 +292,6 @@ def cmd_host(args) -> int:
         window.keep_awake = keep_awake
         window.bridge.keep_awake = keep_awake
     host.start()
-    stdin_stop = threading.Event()
-    if host.require_approval:
-        threading.Thread(
-            target=_console_approval_loop, args=(host, stdin_stop),
-            name="rc-console-approval", daemon=True,
-        ).start()
 
     # Auto-update check (#54): one quiet log line when a newer release exists.
     updater = None
@@ -369,7 +345,6 @@ def cmd_host(args) -> int:
     except KeyboardInterrupt:
         pass
     finally:
-        stdin_stop.set()
         if updater is not None:
             updater.stop()
         if keep_awake:
@@ -417,8 +392,12 @@ def cmd_client(args) -> int:
         room=args.room or None,
         idle_after_s=args.idle_after,
         adaptive=args.adaptive,
+        phone_id_hex=args.phone_id.replace("-", ""),
+        approval_timeout_s=args.approve_wait,
     )
     if not client.connect(timeout_s=3.0):
+        if client.approval_pending:
+            print("the laptop did not approve this phone", file=sys.stderr)
         print("handshake failed", file=sys.stderr)
         return 2
     print(
@@ -452,6 +431,13 @@ def cmd_pairing(args) -> int:
     if args.qr_port is not None and not 1 <= args.qr_port <= 65535:
         print("[pairing] --qr-port must be 1..65535", flush=True)
         return 2
+    if args.approve_phone:
+        try:
+            phones = approve_phone(args.approve_phone)
+        except (ValueError, OSError) as exc:
+            print(f"[pairing] cannot approve: {exc}", flush=True)
+            return 2
+        print(f"[pairing] approved phone {args.approve_phone.lower()}; approved count {len(phones)}", flush=True)
     if args.rotate:
         info = rotate_code()
         print("[pairing] new code saved; a running host switches to it within a second")
@@ -594,6 +580,7 @@ def build_parser() -> argparse.ArgumentParser:
     pr.add_argument("--no-helper", action="store_true", help="save helper port 0 (wake helper off)")
     pr.add_argument("--qr", action="store_true", help="print a QR code with the pairing details for the phone app")
     pr.add_argument("--qr-port", type=int, default=None, help="host UDP port in the QR code (default 47800)")
+    pr.add_argument("--approve", dest="approve_phone", default="", metavar="PHONE_ID", help="allow this 16-hex phone id to connect without a prompt (#58)")
     pr.set_defaults(func=cmd_pairing)
 
     c = sub.add_parser("client", help="run the phone-side reference client")
@@ -608,6 +595,8 @@ def build_parser() -> argparse.ArgumentParser:
     c.add_argument("--adaptive", action="store_true", help="lower fps and bitrate on loss or high RTT, raise them on recovery")
     c.add_argument("--idle-after", type=float, default=0.0, help="seconds without input before the host pauses frames; 0 = off")
     c.add_argument("--save-frame", default="")
+    c.add_argument("--phone-id", default="", help="16 hex chars: this phone's id, kept across connects; first connect waits for approval on the laptop (#58)")
+    c.add_argument("--approve-wait", type=float, default=65.0, help="seconds to wait while the laptop asks its user to approve this phone (#58)")
     c.set_defaults(func=cmd_client)
 
     w = sub.add_parser("helper", help="run the wake helper on the saved helper port (UDP 47822 by default)")
