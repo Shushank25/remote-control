@@ -343,8 +343,8 @@ Ack and one retry (#127):
 - `CLIPBOARD_GET` is answered by `CLIPBOARD_DATA`, so that reply is its ack.
 - The phone sends a clipboard request once. If no ack arrives within 300 ms,
   or within the last measured ping RTT when that is longer, it resends the same
-  request once with a new packet `seq`. It never retries more than once for one
-  request. A new button tap starts a new request.
+  request once. It never retries more than once for one request. A new button
+  tap starts a new request.
 - The host treats a repeated request as a new one: `CLIPBOARD_SET` writes the
   text again and sends `CLIPBOARD_ACK` again; `CLIPBOARD_GET` reads the
   clipboard again and sends `CLIPBOARD_DATA` again. No extra dedupe is needed.

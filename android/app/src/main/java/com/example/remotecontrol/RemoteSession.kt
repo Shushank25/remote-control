@@ -24,30 +24,14 @@ fun inputResendNs(pingMs: Double): Long {
 /** Clipboard resend delay: at least 300 ms, and at least one ping RTT when known (#127). */
 const val CLIPBOARD_RETRY_MIN_NS = 300_000_000L
 
-/** One send plus one retry for a clipboard request (#127). */
-const val CLIPBOARD_MAX_ATTEMPTS = 2
-
 fun clipboardRetryNs(pingMs: Double): Long {
     if (pingMs.isNaN() || pingMs <= 0.0) return CLIPBOARD_RETRY_MIN_NS
     return max(CLIPBOARD_RETRY_MIN_NS, (pingMs * 1_000_000.0).toLong())
 }
 
-/** One in-flight clipboard packet: retries once when no ack arrives (#127). */
-class ClipboardRetry(val payload: ByteArray, firstSentNs: Long) {
-    var lastSentNs: Long = firstSentNs
-        private set
-    var attempts: Int = 1
-        private set
-
-    fun retryDue(nowNs: Long, retryNs: Long): Boolean =
-        attempts < CLIPBOARD_MAX_ATTEMPTS && nowNs - lastSentNs >= retryNs
-
-    fun markRetry(nowNs: Long) {
-        if (attempts < CLIPBOARD_MAX_ATTEMPTS) {
-            attempts += 1
-            lastSentNs = nowNs
-        }
-    }
+/** One in-flight clipboard request: payload and send time, retried once (#127). */
+class ClipboardRetry(val payload: ByteArray, val sentNs: Long) {
+    fun retryDue(nowNs: Long, retryNs: Long): Boolean = nowNs - sentNs >= retryNs
 }
 
 /** Video stall watchdog: true when no video arrived for 3 s and the phone
@@ -961,9 +945,8 @@ class RemoteSession(
             val clipSet = pendingClipboardSet
             if (clipSet != null) {
                 pendingClipboardSet = null
-                val clipNow = System.nanoTime()
                 synchronized(clipboardLock) {
-                    clipboardSetOut = ClipboardRetry(clipSet, clipNow)
+                    clipboardSetOut = ClipboardRetry(clipSet, System.nanoTime())
                 }
                 try {
                     sendRaw(c2h.seal(T_CLIPBOARD_SET, clipSet))
@@ -972,9 +955,8 @@ class RemoteSession(
             }
             if (pendingClipboardGet) {
                 pendingClipboardGet = false
-                val clipNow = System.nanoTime()
                 synchronized(clipboardLock) {
-                    clipboardGetOut = ClipboardRetry(ByteArray(0), clipNow)
+                    clipboardGetOut = ClipboardRetry(ByteArray(0), System.nanoTime())
                 }
                 try {
                     sendRaw(c2h.seal(T_CLIPBOARD_GET, ByteArray(0)))
@@ -1066,25 +1048,22 @@ class RemoteSession(
             maybeAdapt(now)
             // #127: resend a lost clipboard request once when no ack arrives.
             val clipRetryNs = clipboardRetryNs(pingMs)
-            val clipDue = ArrayList<Pair<Int, ClipboardRetry>>()
-            synchronized(clipboardLock) {
-                val setRetry = clipboardSetOut
-                if (setRetry != null && setRetry.retryDue(now, clipRetryNs)) {
-                    setRetry.markRetry(now)
-                    clipboardSetOut = null
-                    clipDue.add(0 to setRetry)
-                }
-                val getRetry = clipboardGetOut
-                if (getRetry != null && getRetry.retryDue(now, clipRetryNs)) {
-                    getRetry.markRetry(now)
-                    clipboardGetOut = null
-                    clipDue.add(1 to getRetry)
+            val (setRetry, getRetry) = synchronized(clipboardLock) {
+                val s = clipboardSetOut?.takeIf { it.retryDue(now, clipRetryNs) }
+                if (s != null) clipboardSetOut = null
+                val g = clipboardGetOut?.takeIf { it.retryDue(now, clipRetryNs) }
+                if (g != null) clipboardGetOut = null
+                s to g
+            }
+            if (setRetry != null) {
+                try {
+                    sendRaw(c2h.seal(T_CLIPBOARD_SET, setRetry.payload))
+                } catch (_: Exception) {
                 }
             }
-            for ((kind, p) in clipDue) {
+            if (getRetry != null) {
                 try {
-                    if (kind == 0) sendRaw(c2h.seal(T_CLIPBOARD_SET, p.payload))
-                    else sendRaw(c2h.seal(T_CLIPBOARD_GET, p.payload))
+                    sendRaw(c2h.seal(T_CLIPBOARD_GET, ByteArray(0)))
                 } catch (_: Exception) {
                 }
             }

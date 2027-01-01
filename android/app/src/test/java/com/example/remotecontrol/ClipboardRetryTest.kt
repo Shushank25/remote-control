@@ -24,21 +24,11 @@ class ClipboardRetryTest {
     }
 
     @Test
-    fun clipboardRetriesOnlyOnce() {
+    fun clipboardRetryIsDueOnlyAfterTheDelay() {
         val payload = "phone text".toByteArray(Charsets.UTF_8)
-        val retry = ClipboardRetry(payload, firstSentNs = 1_000_000_000L)
-        assertEquals(1, retry.attempts)
+        val retry = ClipboardRetry(payload, sentNs = 1_000_000_000L)
         assertFalse(retry.retryDue(1_299_999_999L, CLIPBOARD_RETRY_MIN_NS))
         assertTrue(retry.retryDue(1_300_000_000L, CLIPBOARD_RETRY_MIN_NS))
-
-        retry.markRetry(1_300_000_000L)
-        assertEquals(2, retry.attempts)
-        assertEquals(1_300_000_000L, retry.lastSentNs)
-        // After the one retry, no more sends even when the wait passes again.
-        assertFalse(retry.retryDue(5_000_000_000L, CLIPBOARD_RETRY_MIN_NS))
-        retry.markRetry(5_000_000_000L)
-        assertEquals(2, retry.attempts)
-        assertEquals(1_300_000_000L, retry.lastSentNs)
         assertEquals("phone text", String(retry.payload, Charsets.UTF_8))
     }
 }
