@@ -131,9 +131,9 @@ adb install -r android/app/build/outputs/apk/debug/app-debug.apk
 | `test_fec.py` | 7 | Video loss repair: no FEC keeps the old packet count, FEC adds a repeated last fragment and one parity datagram, parity rebuilds a lost first, middle or last fragment, a lost fragment without parity is still lost, two lost fragments are not recovered, FEC only goes out while the phone reports loss (with a 10 s hold), host turns FEC on after a loss report |
 | `test_ipv6.py` | 6 | IPv6 support (#126): dual-stack socket helpers and address format, QR payload with a bracketed IPv6 host, `[IPv6]:port` parsing, `--qr` with an IPv6 bind, host and client session over IPv6 loopback, relay over IPv6 loopback |
 | `test_pacer.py` | 3 | Video pacer: bad inputs and one datagram send at once, a frame is spread within 25 % of the frame period and small gaps use batches with a 1 ms wait, datagrams go out in order with a wait only between batches |
-| `test_window.py` | 14 | Desktop host window: code and host id format, long pairing token fits the minimum width, quality names, QR rows, state payload with the real port, D1 to D5 page HTML, bridge actions (rotate, copy, end session, pause, restart, stop), close-to-tray semantics, tray menu items with and without a window, start-at-login shortcut check |
+| `test_window.py` | 15 | Desktop host window: code and host id format, long pairing token fits the minimum width, quality names, QR rows, state payload with the real port, D1 to D5 page HTML, bridge actions (rotate, copy, end session, pause, restart, stop), close-to-tray semantics, tray menu items with and without a window, start-at-login shortcut check, window failure line in host.log |
 
-Total: 318 tests. One test skips on Windows (the non-Windows injector guard).
+Total: 319 tests. One test skips on Windows (the non-Windows injector guard).
 
 
 ### End-to-end tests over real loopback UDP

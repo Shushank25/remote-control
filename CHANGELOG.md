@@ -60,6 +60,7 @@
 
 ### Fixed
 
+- **Window failure line in host.log (#247):** when the desktop host window cannot start, the reason (`[host] window not available: ...`, `window not created` or `window failed`) now goes to `host.log` as well as the terminal, so a hidden start keeps it. The stdout log tee does not write the line twice. New test in `test_window.py`.
 - **Android QR permission prompt (#178):** when the camera permission is denied, the QR scan screen no longer closes after 2.5 seconds. It stays open and shows an `Open settings` button that opens the app settings page, so the user can allow the camera and return to scan.
 
 - **Android notification icon (#169):** the foreground service notification now uses the app icon shape (`drawable/ic_notification.xml`) as its small icon instead of the system Bluetooth drawable.
