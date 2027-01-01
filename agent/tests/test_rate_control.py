@@ -69,3 +69,41 @@ def test_keyframe_requests_honor_cooldown():
         if c is not None:
             c.close()
         h.stop()
+
+
+def test_bitrate_change_keeps_the_same_encoder():
+    import numpy as np
+
+    from remotecontrol.encoder import H264Encoder
+
+    enc = H264Encoder(320, 240, fps=30, bitrate=4_000_000, encoder="libx264")
+    try:
+        rng = np.random.default_rng(0)
+        frame = rng.integers(0, 255, (240, 320, 3), dtype=np.uint8)
+        for _ in range(10):
+            enc.encode(frame)
+        before = enc.codec
+        assert enc.set_bitrate(300_000) is True
+        assert enc.codec is before          # same codec object, no rebuild
+        assert enc.bitrate == 300_000
+        assert enc.codec.bit_rate == 300_000
+        assert enc.set_bitrate(0) is False  # bad value rejected
+        assert enc.bitrate == 300_000
+    finally:
+        enc.close()
+
+
+def test_host_quality_change_does_not_rebuild_encoder():
+    from remotecontrol.host import Host, HostConfig
+
+    h = Host(HostConfig(
+        port=0, width=320, height=240, fps=30, bitrate=4_000_000,
+        capture="synthetic", injector="recording", verbose=False,
+        encoder="libx264", lan_beacon=False,
+    ))
+    before = h.encoder
+    h._apply_quality(30, 1_000_000)
+    assert h.encoder is before
+    assert h._bitrate == 1_000_000
+    assert h.stats_snapshot()["target_bitrate"] == 1_000_000
+    h.encoder.close()

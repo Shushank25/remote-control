@@ -141,7 +141,7 @@ def test_format_host_id_groups_by_four():
 def test_quality_names_follow_adaptive_steps():
     assert quality_name(20, 1_500_000) == "Low"
     assert quality_name(30, 2_500_000) == "Balanced"
-    assert quality_name(60, 4_000_000) == "Sharp"
+    assert quality_name(60, 8_000_000) == "Sharp"
 
 
 def test_mbps_and_split_address():

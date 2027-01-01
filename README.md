@@ -32,7 +32,7 @@ local network or Tailscale.
 - **Auto-reconnect:** the phone reconnects after a network change or a host
   restart. A rejected pairing code stops at once.
 - **Quality presets:** Low (20 fps, 1.5 Mbps), Med (30 fps, 2.5 Mbps) and
-  High (60 fps, 4 Mbps).
+  High (60 fps, 8 Mbps).
 - **Wake laptop:** start the host from the phone with an encrypted wake request
   (LAN or Tailscale). An optional LAN wake-up packet can wake the laptop from
   sleep or hibernate.
@@ -456,6 +456,7 @@ Report a security issue privately as described in [SECURITY.md](SECURITY.md).
 - [Wake-on-LAN plan](docs/WAKE_PLAN.md)
 - [Frequently asked questions](docs/FAQ.md)
 - [Roadmap](docs/ROADMAP.md)
+- [Windows service design (issue #29)](docs/SERVICE_DESIGN.md)
 
 ## Contributing
 

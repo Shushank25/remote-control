@@ -81,6 +81,11 @@ const val T_POWER = 0x26
 const val T_POWER_RESULT = 0x27
 const val T_MONITORS = 0x24
 const val T_MONITORS_RESULT = 0x25
+const val T_AUDIO = 0x28
+const val T_AUDIO_STATE = 0x29
+const val T_AUDIO_CONFIG = 0x2A
+const val T_CAPTURE_SIZE = 0x2B
+const val T_CAPTURE_SIZE_RESULT = 0x2C
 
 const val WAKE_NONCE_SIZE = 16
 const val WAKE_STATE_RUNNING = 0
@@ -116,6 +121,7 @@ const val CAP_REJECT_REASON = 0x02
 const val CAP_AUDIO = 0x04
 const val CAP_FILE_TRANSFER = 0x08
 const val CAP_FEC = 0x10
+const val CAP_CAPTURE_SIZE = 0x40
 
 const val CODEC_H264 = 1
 const val CODEC_HEVC = 2
@@ -267,6 +273,17 @@ const val EV_TEXT = 5
 const val EV_CLOSE = 6
 const val EV_KEY_EXT = 7 // key with a 32-bit keysym (media keys, above 0xFFFF)
 
+// Lowercase letter keysyms are their ASCII codes: 'a' = 0x61, 'd' = 0x64.
+const val KEY_A = 0x61
+const val KEY_C = 0x63
+const val KEY_D = 0x64
+const val KEY_L = 0x6C
+const val KEY_S = 0x73
+const val KEY_V = 0x76
+const val KEY_X = 0x78
+const val KEY_Z = 0x7A
+const val KEY_SUPER_L = 0xFFEB
+const val KEY_CAPS_LOCK = 0xFFE5
 const val KEY_BACKSPACE = 0xFF08
 const val KEY_TAB = 0xFF09
 const val KEY_RETURN = 0xFF0D
@@ -682,6 +699,101 @@ fun unpackMonitorsResult(payload: ByteArray): Pair<Int, List<MonitorInfo>> {
         )
     }
     return current to list
+}
+
+// Audio streaming (#137) -----------------------------------------------------
+
+const val AUDIO_HEAD_SIZE = 15
+const val AUDIO_FLAG_STEREO = 0x01
+const val AUDIO_FLAG_SILENCE = 0x02
+const val AUDIO_STATE_OFF = 0
+const val AUDIO_STATE_ON = 1
+const val AUDIO_STATE_UNAVAILABLE = 2
+const val AUDIO_REASON_OK = 0
+const val AUDIO_REASON_NO_CAPTURE = 1
+const val AUDIO_REASON_NO_CODEC = 2
+const val AUDIO_REASON_NOT_SUPPORTED = 3
+const val AUDIO_BITRATE_MIN_KBPS = 16
+const val AUDIO_BITRATE_MAX_KBPS = 128
+const val AUDIO_BITRATE_DEFAULT_KBPS = 64
+
+data class AudioFrame(
+    val seq: Int,
+    val hostNs: Long,
+    val flags: Int,
+    val opus: ByteArray,
+)
+
+/** T_AUDIO payload: <u32 seq, u64 host_ns, u8 flags, u16 frame_size, opus>. Mirrors pack_audio. */
+fun packAudio(seq: Int, hostNs: Long, flags: Int, opus: ByteArray): ByteArray {
+    val b = ByteArray(AUDIO_HEAD_SIZE + opus.size)
+    putU32(b, 0, seq)
+    putU64(b, 4, hostNs)
+    b[12] = flags.toByte()
+    putU16(b, 13, opus.size)
+    System.arraycopy(opus, 0, b, AUDIO_HEAD_SIZE, opus.size)
+    return b
+}
+
+/** Return (seq, host_ns, flags, opus) from T_AUDIO. Mirrors unpack_audio. */
+fun unpackAudio(payload: ByteArray): AudioFrame {
+    if (payload.size < AUDIO_HEAD_SIZE) throw ProtocolException("short audio payload")
+    val seq = u32(payload, 0)
+    val hostNs = u64(payload, 4)
+    val flags = payload[12].toInt() and 0xFF
+    val frameSize = u16(payload, 13)
+    if (payload.size - AUDIO_HEAD_SIZE != frameSize) {
+        throw ProtocolException("bad audio frame size")
+    }
+    return AudioFrame(seq, hostNs, flags, payload.copyOfRange(AUDIO_HEAD_SIZE, payload.size))
+}
+
+/** T_AUDIO_STATE payload: <u8 state, u8 reason>. Mirrors pack_audio_state. */
+fun packAudioState(state: Int, reason: Int = AUDIO_REASON_OK): ByteArray {
+    require(state in AUDIO_STATE_OFF..AUDIO_STATE_UNAVAILABLE) { "unknown audio state" }
+    return byteArrayOf(state.toByte(), reason.toByte())
+}
+
+/** Return (state, reason) from T_AUDIO_STATE. Mirrors unpack_audio_state. */
+fun unpackAudioState(payload: ByteArray): Pair<Int, Int> {
+    if (payload.size != 2) throw ProtocolException("bad audio state payload size")
+    return (payload[0].toInt() and 0xFF) to (payload[1].toInt() and 0xFF)
+}
+
+/** T_AUDIO_CONFIG payload. Bitrate is clamped to 16..128 kbps, stereo only. */
+fun packAudioConfig(bitrateKbps: Int): ByteArray {
+    val bitrate = bitrateKbps.coerceIn(AUDIO_BITRATE_MIN_KBPS, AUDIO_BITRATE_MAX_KBPS)
+    val b = ByteArray(4)
+    putU16(b, 0, bitrate)
+    b[2] = 2
+    return b
+}
+
+/** Return (bitrate_kbps, channels, reserved) from T_AUDIO_CONFIG. */
+fun unpackAudioConfig(payload: ByteArray): Triple<Int, Int, Int> {
+    if (payload.size != 4) throw ProtocolException("bad audio config payload size")
+    return Triple(u16(payload, 0), payload[2].toInt() and 0xFF, payload[3].toInt() and 0xFF)
+}
+
+// Capture resolution (#259) --------------------------------------------------
+
+const val CAPTURE_SIZE_OK = 0
+const val CAPTURE_SIZE_NOT_SUPPORTED = 1
+const val CAPTURE_SIZE_BAD = 2
+
+/** T_CAPTURE_SIZE payload: <u16 width, u16 height>; 0, 0 = native. */
+fun packCaptureSize(width: Int, height: Int): ByteArray {
+    require(width in 0..4096 && height in 0..2160) { "capture size out of range" }
+    val b = ByteArray(4)
+    putU16(b, 0, width)
+    putU16(b, 2, height)
+    return b
+}
+
+/** Return (width, height) from a T_CAPTURE_SIZE_RESULT payload. */
+fun unpackCaptureSizeResult(payload: ByteArray): Triple<Int, Int, Int> {
+    if (payload.size != 5) throw ProtocolException("bad capture size result payload size")
+    return Triple(u16(payload, 0), u16(payload, 2), payload[4].toInt() and 0xFF)
 }
 
 // Wake packets ---------------------------------------------------------------
