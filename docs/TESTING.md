@@ -95,7 +95,7 @@ adb install -r android/app/build/outputs/apk/debug/app-debug.apk
 | `test_relay.py` | 7 | Register/join address exchange, forwarding both directions, unknown room error |
 | `test_relay_e2e.py` | 3 | Relay path end to end (#198): host and client stream frames and input through the relay, wrong room and wrong pairing code are rejected, host `--relay` / `--room` flags parse |
 
-| `test_e2e.py` | 7 | Handshake + 2 s stream latency budget, input injection and cursor echo, unknown and short input ignored (#139), wrong code rejected, loss recovery via dropping proxy, reconnect with a new session without closing the old one cleanly, clean close stops the host |
+| `test_e2e.py` | 8 | Handshake + 2 s stream latency budget, input injection and cursor echo, unknown and short input ignored (#139), wrong code rejected, loss recovery via dropping proxy, reconnect with a new session without closing the old one cleanly, old-session packets ignored after a second phone connects (#121), clean close stops the host |
 
 | `test_security.py` | 4 | 128-bit base32 pairing token, PBKDF2 >= 600k rounds and token sensitivity, host strong token by default, failed-pairing IP lockout |
 
@@ -133,7 +133,7 @@ adb install -r android/app/build/outputs/apk/debug/app-debug.apk
 | `test_pacer.py` | 3 | Video pacer: bad inputs and one datagram send at once, a frame is spread within 25 % of the frame period and small gaps use batches with a 1 ms wait, datagrams go out in order with a wait only between batches |
 | `test_window.py` | 14 | Desktop host window: code and host id format, long pairing token fits the minimum width, quality names, QR rows, state payload with the real port, D1 to D5 page HTML, bridge actions (rotate, copy, end session, pause, restart, stop), close-to-tray semantics, tray menu items with and without a window, start-at-login shortcut check |
 
-Total: 318 tests. One test skips on Windows (the non-Windows injector guard).
+Total: 319 tests. One test skips on Windows (the non-Windows injector guard).
 
 
 ### End-to-end tests over real loopback UDP
