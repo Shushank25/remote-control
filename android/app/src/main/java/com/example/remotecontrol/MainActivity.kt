@@ -15,6 +15,8 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.text.Editable
+import android.text.TextWatcher
 import android.view.LayoutInflater
 import android.view.View
 import android.view.WindowManager
@@ -90,6 +92,34 @@ class MainActivity : Activity() {
         val savedList = findViewById<LinearLayout>(R.id.savedList)
         val savedEmpty = findViewById<TextView>(R.id.savedEmpty)
         var activeWake: WakeClient? = null
+        val errorFields = mutableListOf<EditText>()
+
+        // Put the plain input background back on every field that showed an error.
+        fun clearErrors() {
+            for (f in errorFields) {
+                f.setBackgroundResource(R.drawable.bg_input)
+                f.error = null
+            }
+            errorFields.clear()
+        }
+
+        val allFields = listOf(
+            nameInput, hostInput, portInput, codeInput, hostIdInput, tailscaleInput,
+            relayInput, roomInput, macInput, helperPortInput,
+        )
+        allFields.forEach { f ->
+            f.addTextChangedListener(object : TextWatcher {
+                override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+                override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
+                override fun afterTextChanged(s: Editable?) {
+                    if (f in errorFields) {
+                        f.setBackgroundResource(R.drawable.bg_input)
+                        errorFields.remove(f)
+                        if (f.error != null) f.error = null
+                    }
+                }
+            })
+        }
 
         // The advanced fields start folded. The toggle opens and closes them.
         advancedToggle.setOnClickListener {
@@ -100,11 +130,13 @@ class MainActivity : Activity() {
             )
         }
 
-        // Show a field error under the field and in the status line, and
-        // bring the field into view.
+        // Show a field error under the field and in the status line, give the
+        // field a red border, and bring it into view.
         fun fail(field: View, message: String) {
             statusText.text = message
             if (field is EditText) {
+                if (field !in errorFields) errorFields.add(field)
+                field.setBackgroundResource(R.drawable.bg_input_error)
                 field.error = message
                 field.requestFocus()
             }
@@ -120,6 +152,7 @@ class MainActivity : Activity() {
         var currentKey = laptops.active
 
         fun fillFromSaved(saved: Saved) {
+            clearErrors()
             val f = formFields(saved)
             nameInput.setText(f.name)
             hostInput.setText(f.host)
@@ -472,6 +505,7 @@ class MainActivity : Activity() {
                 fail(field, formMessage(codeHost.error))
                 return@setOnClickListener
             }
+            clearErrors()
             saveCurrent()
             renderSavedCards()
             openSession()
@@ -506,6 +540,7 @@ class MainActivity : Activity() {
                 fail(portInput, formMessage(udpCheck.error))
                 return@setOnClickListener
             }
+            clearErrors()
             saveCurrent()
             activeWake?.stop()
             wakeButton.isEnabled = false

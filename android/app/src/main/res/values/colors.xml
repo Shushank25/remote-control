@@ -14,6 +14,11 @@
     <color name="rc_warn">#D29922</color>
     <color name="rc_danger">#F0555F</color>
     <color name="rc_on_accent">#FFFFFF</color>
+    <color name="rc_accent_press">#1F4C8DFF</color>
+    <color name="rc_accent_spot">#404C8DFF</color>
+    <color name="rc_accent_shine">#9CC2FF</color>
+    <color name="rc_ripple">#33FFFFFF</color>
+    <color name="rc_glare">#4DFFFFFF</color>
     <color name="rc_panel">#EB191C21</color>
     <color name="rc_overlay">#99000000</color>
 </resources>
