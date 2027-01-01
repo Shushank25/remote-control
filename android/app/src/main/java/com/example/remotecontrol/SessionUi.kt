@@ -53,6 +53,14 @@ object SessionUi {
     /** Alt+Tab: switch windows on the laptop. */
     fun switchWindowsCombo(): KeyCombo = KeyCombo(KEY_TAB, MOD_ALT)
 
+    /** True when the phone may send input: touch, mouse, wheel and keys (#129). */
+    fun inputAllowed(viewOnly: Boolean): Boolean = !viewOnly
+
+    /** True when the idle timer may pause the host video stream (#129).
+     *  In view-only mode no input arrives, so the timer would stop the video. */
+    fun idleDue(viewOnly: Boolean, idle: Boolean, lastInputNs: Long, nowNs: Long, idleAfterNs: Long): Boolean =
+        !viewOnly && !idle && lastInputNs > 0 && nowNs - lastInputNs > idleAfterNs
+
     /** True when the phone should send a lock action on a clean session end (#258). */
     fun shouldLockOnLeave(enabled: Boolean, connected: Boolean): Boolean = enabled && connected
 

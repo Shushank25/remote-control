@@ -92,6 +92,8 @@ class SessionActivity : Activity() {
     private var sessionPath: TextView? = null
     // #51: private mode switch state.
     private var privateWanted = false
+    // #129: view-only switch state.
+    private var viewOnly = false
     // #137: sound switch state and last host AUDIO_STATE byte.
     private var audioWanted = false
     private var audioState = AUDIO_STATE_OFF
@@ -420,6 +422,12 @@ class SessionActivity : Activity() {
             panY = 0f
             updateVideoLayout()
         }
+        findViewById<Button>(R.id.panelViewOnlyButton).setOnClickListener {
+            viewOnly = !viewOnly
+            session.viewOnly = viewOnly
+            updateViewOnlyLabel()
+        }
+        updateViewOnlyLabel()
         privateButton = findViewById(R.id.privateButton)
         privateButton?.setOnClickListener {
             privateWanted = !privateWanted
@@ -563,6 +571,11 @@ class SessionActivity : Activity() {
         } else {
             showControls()
         }
+    }
+
+    private fun updateViewOnlyLabel() {
+        findViewById<Button>(R.id.panelViewOnlyButton).text =
+            getString(if (viewOnly) R.string.panel_view_only_on else R.string.panel_view_only_off)
     }
 
     private fun updatePrivateLabel() {
@@ -770,6 +783,8 @@ class SessionActivity : Activity() {
                 }
                 // Apply the chosen quality preset to the new session.
                 session.setManualQuality(qualityIndex)
+                // #129: keep view-only across a reconnect.
+                session.viewOnly = viewOnly
                 // The host leaves private mode on disconnect; restore the switch.
                 if (privateWanted) session.setPrivate(true)
                 // Sound is off by default on the host; restore a chosen switch.

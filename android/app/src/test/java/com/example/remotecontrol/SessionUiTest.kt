@@ -121,4 +121,20 @@ class SessionUiTest {
         assertEquals(AudioPanelState.OFF, SessionUi.audioPanelState(AUDIO_STATE_OFF))
         assertEquals(AudioPanelState.OFF, SessionUi.audioPanelState(9))
     }
+
+    @Test
+    fun viewOnlyDropsInputAndKeepsVideoAwake() {
+        // #129: input is dropped while view-only is on.
+        assertTrue(SessionUi.inputAllowed(false))
+        assertFalse(SessionUi.inputAllowed(true))
+        // #129: the idle timer does not pause video in view-only mode.
+        val after = 30_000_000_000L
+        val limit = 20_000_000_000L
+        assertTrue(SessionUi.idleDue(false, false, 1L, after, limit))
+        assertFalse(SessionUi.idleDue(true, false, 1L, after, limit))
+        // Already idle, no input seen yet, or inside the window: no idle packet.
+        assertFalse(SessionUi.idleDue(false, true, 1L, after, limit))
+        assertFalse(SessionUi.idleDue(false, false, 0L, after, limit))
+        assertFalse(SessionUi.idleDue(false, false, after, after + 1, limit))
+    }
 }
