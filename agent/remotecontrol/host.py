@@ -292,6 +292,8 @@ class HostConfig:
     # close message was lost. 0 disables it.
     idle_timeout: float = 0.0
     verbose: bool = True
+    # The host CLI reads y/n lines from stdin for the new-phone prompt (#58).
+    console_approval: bool = False
     # Broadcast a small beacon on the local network so the Android app can
     # find this laptop without typing its IP address.
     lan_beacon: bool = True
@@ -856,12 +858,19 @@ class Host:
                         "deadline": now + APPROVAL_TIMEOUT_S,
                     }
                     if self.cfg.verbose:
-                        print(
-                            f"[host] new phone wants to connect: {pid}. "
-                            "Approve it in the host window or with: "
-                            f"pairing --approve {pid}",
-                            flush=True,
-                        )
+                        if self.cfg.console_approval:
+                            print(
+                                f"[host] New phone wants to connect: {pid}. "
+                                "Approve? [y/N]",
+                                flush=True,
+                            )
+                        else:
+                            print(
+                                f"[host] new phone wants to connect: {pid}. "
+                                "Approve it in the host window or with: "
+                                f"pairing --approve {pid}",
+                                flush=True,
+                            )
                     reason = REJECT_APPROVAL
                 else:
                     # Another phone is already waiting for approval.

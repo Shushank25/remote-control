@@ -203,7 +203,8 @@ the phone sends none, so an old phone keeps the single-code flow.
 - A `HELLO` with an unknown id gets `HELLO_REJECT` reason `3` (waiting for
   approval on the laptop). The host shows one waiting phone at a time; the
   user approves or denies it in the host window, with `pairing --approve
-  PHONE_ID`, or it times out after 60 s.
+  PHONE_ID`, or with `y` / `n` in the host CLI console, or it times out
+  after 60 s.
 - The phone keeps sending `HELLO` while the reason is `3`. After approval the
   host sends the normal `HELLO_ACK`. After a deny or the timeout the host
   sends reason `1` (bad code) and the phone stops.
