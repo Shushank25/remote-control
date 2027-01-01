@@ -73,6 +73,10 @@ ENCODER_OPTIONS = {
         "async_depth": "1",
         "bf": "0",
         "look_ahead": "0",
+        # Without this, a forced keyframe after the first is a TRAIL_R
+        # picture, not an IDR. The self-test and a phone that lost frames
+        # both need a real keyframe.
+        "forced_idr": "1",
     },
     "hevc_amf": {
         "usage": "ultralowlatency",

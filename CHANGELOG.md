@@ -2,6 +2,9 @@
 
 ## 0.9.0 — unreleased
 
+### Fixed
+- **HEVC on Quick Sync:** `hevc_qsv` now sets `forced_idr=1`. Without it, a forced keyframe after the first frame was a TRAIL_R picture, not an IDR. The encoder self-test then rejected `hevc_qsv`, so `auto` with HEVC fell back to software `libx265` (about 45 ms/frame instead of about 17 ms). A phone that lost frames also got no keyframe. 1 test in `test_hevc.py`; test count 319 Python.
+
 ### Added
 - **Video pacer:** the host now spreads the datagrams of one video frame over at most 25 % of a frame period instead of sending them in one burst, so a slow link queues less. Small gaps are grouped in batches with a 1 ms wait (OS timer step). A one-datagram frame or a bad fps sends at once. New `pacer.py`; 3 tests in `test_pacer.py`; test count 318 Python. No wire change.
 - **Higher quality ceiling:** the top quality preset (High) now asks for 8 Mbps at 60 fps, up from 4 Mbps, on both the phone and the desktop host. The protocol already accepts up to 20 Mbps, so no wire change.
