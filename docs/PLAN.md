@@ -117,6 +117,58 @@ Checked against the GitHub issues on 2026-12-31.
 - [ ] Phase 5: input modes (#262) and external devices (#263) — open
 - [ ] Phase 6: quick launch (#264), saved-card state (#265), relay and PAKE — open
 
+## Host window visual design
+
+Goal: one look for the host window that matches
+[ANDROID_DESIGN.md](ANDROID_DESIGN.md). The host window already uses the same
+tokens: bg `#0E1013`, surface `#191C21`, surface-hi `#242830`, line `#2E333C`,
+text `#F2F4F7`, dim `#9BA3AF`, accent `#4C8DFF`, accent-soft `#1F3358`,
+ok `#3FB950`, warn `#D29922`, danger `#F0555F`. Cards are 12 px, inputs
+10 px, spacing is on the 4 dp grid. Font is Inter with Segoe UI and system-ui
+as fallback, JetBrains Mono for codes, ports and host id.
+
+Shape: one window, 1280 x 760, min size 1000 x 620. A 36 px top bar holds the
+icon, the name `Remote Control`, the state word and the host name. A 216 px
+sidebar holds the four pages and the host state at the foot. The main area
+has a page head (title, one note line, state chip) and a scroll body.
+
+Pages:
+- Status: four readouts in one row (Frame rate, Encode, Bitrate, Phones).
+  Left column: Connected device card (icon, name, note, End session) and
+  Input in this session card. Right column: Host card and Session quality
+  card.
+- Pairing: left, a 240 px QR code on white with a note. Right, the pairing
+  code in large mono, Host id with a copy button, then Address, Port, Wake
+  helper, then a note on code rotate.
+- Session: left, a 240 px view card with a live chip and a blank note when no
+  phone is connected, then the phone control bar note. Right, Live stats card
+  and Control card with Pause control.
+- Settings: read only. Left, Host behaviour rows with chips. Right, Network
+  and Video cards with read-only values. A note line shows restart hints.
+
+Tray and dialogs: the tray menu uses the same words as the pages (Pairing,
+Settings, Pause control, Stop host). Every dialog has one title, one note and
+two buttons at most.
+
+Motion: light only. Card light follows the pointer, page open fades in, the
+primary button shows a soft glare. No motion on the Session page. All motion
+is off when Windows says reduce motion.
+
+### Host steps (one PR each)
+- H1. File transfer card on Status: while a transfer runs, show the file
+  name, a progress bar, speed and a Cancel button. Keep the card when idle
+  only if a Files page is planned. See `docs/FILE_TRANSFER_DESIGN.md`.
+- H2. Quick Launch allowlist page (with F): a list of allowed apps and
+  folders, an Add row and a Remove button. Read only until the allowlist is
+  saved by the host.
+- H3. Empty and error states: each card names what is missing and the next
+  step in common words. A failed action shows a toast at the bottom right.
+- H4. Window size: keep the two-column layout down to 1000 px (the min
+  size). The QR code shrinks to 160 px under 1120 px.
+
+Checks: `agent/tests/test_window.py`, one real run of the window on Windows,
+and the doc checks. A layout change needs a screenshot in the PR.
+
 ## Open screens plan
 
 Goal: build the screens from the video that the app still misses. Use only
@@ -136,6 +188,9 @@ close the two open Phase 1 items.
   Real phone check: video plays, laptop cursor does not move.
 - Files: `SessionUi.kt`, `RemoteSession.kt`, `SessionActivity.kt`,
   `activity_session.xml`, `strings.xml`.
+- Wireframe: Security panel page, one row `View only` with a switch and the
+  note `Video plays. The laptop cursor does not move.` The video keeps the
+  full area. No new button on the rail.
 
 ### A2. Mini window mode (#261, Phase 1, no wire change)
 - Manifest: `android:supportsPictureInPicture="true"` and `configChanges`
@@ -147,6 +202,9 @@ close the two open Phase 1 items.
 - Tests: JVM test for the enter/leave rule. Real phone check: small window
   over another app, video continues, expand works, audio keeps playing.
 - Files: `AndroidManifest.xml`, `SessionActivity.kt`, `SessionUi.kt`.
+- Wireframe: the small window is video only, no rail, no buttons. On expand
+  the rail comes back at the bottom. A short note shows when the phone blocks
+  the small window.
 
 ### B. Saved laptop cards: status and online state (#265, Phase 6, no wire change)
 Video: card with laptop name, system, status word, `Open Desktop` and `...`.
@@ -160,6 +218,10 @@ Video: card with laptop name, system, status word, `Open Desktop` and `...`.
 - Tests: JVM test in `LaptopListTest.kt` for the status word choice. Real
   phone check with the test host running and stopped.
 - Files: `item_laptop.xml`, `MainActivity.kt`, `Laptops.kt`, `LaptopListTest.kt`.
+- Wireframe: card rows in one list. Each card: laptop icon, name (14 sp),
+  system line (12 sp, dim), status chip right (`Online` ok, `Last connected`
+  dim), then two buttons: `Connect` (filled, accent) and `...` (icon only).
+  The empty state stays a centred note with one `Add laptop` button.
 
 ### C. File transfer screen (#138, Phase 4, protocol change)
 Video: `File Transfer` in Quick Actions and a transfer list.
@@ -173,10 +235,20 @@ Video: `File Transfer` in Quick Actions and a transfer list.
 - The `Quick Actions` row on the home screen comes last, with only File
   Transfer, View Mode and Terminal. Add each button only when its step is
   merged.
+- Wireframe: bottom sheet, title `Files`, one primary row `Send file`, then
+  transfer rows. Each row: file name, size, progress bar (4 dp, accent), speed
+  and time left, `Cancel` and `Retry` buttons. The sheet stops at 70% of the
+  screen height and scrolls.
 
 ### D. Mouse and scroll (#262, Phase 5, no wire change or small host fix)
 Video: Input page with `Touch Mode` / `Cursor Mode`, `Tablet Touch Mode`,
 `Virtual Mouse`, `Show mouse buttons`.
+- Wireframe: Input page, top row `Touch mode` with the switch and the note
+  `Direct touch` or `Touchpad`. `Show mouse buttons` is a switch. When it is
+  on, a row of 44 dp buttons (Left, Right, Middle) sits above the rail. The
+  small pointer is an 18 dp accent dot with a 1 dp white edge, drawn in the
+  video overlay. `Right click` (D7) joins the same row. Show a control only
+  when its switch is on (#253).
 
 Built now (direct touch): tap = left click, drag = left drag, long press =
 right click, long press + small move = drag lock, `Middle click` button in
@@ -224,6 +296,9 @@ with `None`.
   and mouse events from an external keyboard and mouse to the host. Gamepad
   mapping to keys. Microphone only after the audio work.
 - In the Input page, leave the row out when the phone has no such device.
+- Wireframe: Input page rows in one card: Gamepad, Keyboard, Mouse and
+  Microphone. Each row: icon, name (14 sp), state word right (`None` dim, or
+  the device name). Rows for missing devices stay out.
 
 ### F. Quick Launch and Terminal (#264, Phase 6, protocol change)
 Video: `Quick Launch` with `+ Add`, and `Terminal` in Quick Actions.
@@ -232,6 +307,10 @@ Video: `Quick Launch` with `+ Add`, and `Terminal` in Quick Actions.
   with tests and vectors. Read the allowlist in `HELLO_ACK` or a fetch
   message. Clear warning on the phone before first use.
 - Open with a question to the maintainer. This is the riskiest item.
+- Wireframe: `Quick Launch` card on the home screen with app tiles (48 dp
+  icon, 12 sp label) and one `+ Add` tile. `Terminal` opens a full screen with a
+  black background, mono 13 sp text, a key row above the keyboard and a
+  warning note on first use.
 
 ### G. Mouse and scroll: status and gaps
 
