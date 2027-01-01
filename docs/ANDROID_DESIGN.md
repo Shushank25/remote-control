@@ -21,7 +21,13 @@ hex color in a layout or in code.
 | `rc_dim` | `#9BA3AF` | Hint text and captions |
 | `rc_ok` | `#3FB950` | Connected, done |
 | `rc_warn` | `#D29922` | Wait, paused, weak link |
-| `rc_danger` | `#F0555F` | Error, stop, delete |
+| `rc_danger` | `#F0555F` | Error, stop, delete. Bad input field border |
+| `rc_on_accent` | `#FFFFFF` | Text on `rc_accent` |
+| `rc_accent_press` | `#1F4C8DFF` | Ghost button press fill |
+| `rc_accent_spot` | `#404C8DFF` | Spotlight light under the finger on a card |
+| `rc_accent_shine` | `#9CC2FF` | Light band on the title shine |
+| `rc_ripple` | `#33FFFFFF` | Press ripple on a button |
+| `rc_glare` | `#4DFFFFFF` | Glare band on a button press |
 | `rc_panel` | `#EB191C21` | Top bar and control panel over the video |
 | `rc_overlay` | `#99000000` | Stats line background over the video |
 
@@ -68,9 +74,10 @@ Use the styles in `themes.xml` before you write new XML:
 - `KeyButton`, `KeyButtonPrimary`: small keyboard and command buttons on the
   session screen.
 
-Drawables: `bg_card`, `bg_card_selected`, `bg_input`, `bg_chip`, `bg_chip_soft`,
-`bg_btn_primary`, `bg_btn_secondary`, `bg_btn_ghost`, `bg_btn_key`,
-`bg_panel_bottom`, `bg_topbar`, `bg_stats`, `ic_back`.
+Drawables: `bg_card`, `bg_card_selected`, `bg_input`, `bg_input_error`, `bg_chip`,
+`bg_chip_soft`, `bg_btn_primary`, `bg_btn_secondary`, `bg_btn_ghost`, `bg_btn_key`,
+`bg_panel_bottom`, `bg_topbar`, `bg_stats`, `ic_back`. `bg_input_error` is the
+input background with a 1.5 dp `rc_danger` line.
 
 ## Motion
 
@@ -113,7 +120,9 @@ Rules:
 The advanced fields are: host id, laptop name, Tailscale address, relay
 address and room (one row), MAC address and helper port (one row), and the
 LAN wake-up packet check box in a card. The fold keeps the main screen short
-on a small phone. A field error reds the field and puts the field in view.
+on a small phone. A field error reds the field border (`bg_input_error`), shows
+the message under the field, and puts the field in view. The plain `bg_input`
+comes back when the user changes the text or the form is sent again.
 
 ## Session screen layout
 
@@ -131,14 +140,28 @@ The bottom panel (`controls`, `bg_panel_bottom`) has two rows:
 - The key row (`keyRow`): Ctrl, Alt, Shift, Win, F1..F24, media keys and
   Copy info. Keys are `item_key.xml` buttons with the `KeyButton` style. A
   sticky modifier that is on uses the accent fill and its content description
-  says `on` or `off`.
+  says `on` or `off`. The key row stays visible; the rail `Keys` button opens the Keyboard page.
 - The command area (`controlBar`): first the text field and `Send`, then a
-  scrollable row with paste, get clip, private, rotate, power, screens,
-  report, Esc, Tab, Enter, Bksp, Mid, zoom out, zoom percent, zoom in and
-  quality.
+  scrollable row with paste, Esc, Tab, Enter, Bksp, zoom out, zoom percent,
+  zoom in and quality.
+
+The right rail (`sideRail`) sits at the end edge and shows with the controls.
+It has `Panel`, `Keys`, `Shortcuts`, `Desktop` (Win+D) and `Windows` (Alt+Tab).
+
+`Panel` opens the panel sheet (`panelSheet`, `bg_panel_sheet`) over a dim
+layer. Tap the dim layer, `Close` or system back to close it. The sheet has
+four tabs and pages:
+
+- **Display:** `Screens`, quality presets (Low, Medium, High), frame rate choices (20, 30, 60 fps), `Full screen: On/Off` and `Scale` (-, percent, +). A picked preset or frame rate marks the matching buttons with the accent fill.
+- **Input:** the touch mode, a short gesture hint and `Middle click`.
+- **Security:** `Priv:on` or `Priv:off`, a short note, `Mute host` (sends the media mute key) and `Lock on leave: On/Off` (asks the laptop to lock when the session ends).
+- **Tools:** `Get clip`, `Rotate code`, `Power` and `Report`.
+- **Shortcuts:** full-width `KeyButton` rows for Copy, Paste, Cut, Select all, Undo, Save, Start, Show desktop, Switch windows, Lock screen, Close window, Screen snip and Escape.
+- **Keyboard:** three tabs. `Text` sends typed text, `Shortcuts` shows the same shortcut rows, and `PC keyboard` shows letter, digit and punctuation keys plus Esc, Tab, Bksp, Enter and Space. Tapping the dim layer closes the sheet.
 
 The drag lock marker sits at the top center. The zoom percent is the only
-moving element on this screen (CountUp).
+moving element on this screen (CountUp). The panel opens and closes without
+animation so the video stays smooth.
 
 ## QR scan screen
 

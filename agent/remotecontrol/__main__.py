@@ -184,6 +184,7 @@ def cmd_host(args) -> int:
         encoder=args.encoder,
         pairing_path=str(pairing_path) if pairing_path else None,
         stop_on_close=bool(args.code),
+        lock_on_disconnect=bool(getattr(args, "lock_on_disconnect", False)),
         idle_timeout=0.0 if args.code else 8.0,
         lan_beacon=bool(getattr(args, "lan_beacon", True)),
         helper_port=0 if args.no_helper else args.helper_port,
@@ -558,6 +559,7 @@ def build_parser() -> argparse.ArgumentParser:
     h.add_argument("--qr", action="store_true", help="print a QR code with the pairing details for the phone app (loopback bind becomes 0.0.0.0)")
     h.add_argument("--duration", type=float, default=0.0, help="seconds; 0 = run until stopped")
     h.add_argument("--no-update-check", action="store_true", help="do not ask GitHub for a newer release")
+    h.add_argument("--lock-on-disconnect", action="store_true", help="lock the laptop screen when the phone closes the session (#258)")
     h.set_defaults(func=cmd_host)
 
     pr = sub.add_parser("pairing", help="show the saved host id and code; --rotate makes a new code")

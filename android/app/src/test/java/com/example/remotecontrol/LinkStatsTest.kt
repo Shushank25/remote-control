@@ -90,7 +90,7 @@ class LinkStatsTest {
         val before = Locale.getDefault()
         Locale.setDefault(Locale.GERMANY)
         try {
-            val n = SessionNumbers(12.34, 59.9, 5012.0, 7, 4.26, 38.6, 1, 8, 2)
+            val n = SessionNumbers(12.34, 59.9, 5012.0, 7, 4.26, 38.6, 12.5, 71.4, 1, 8, 2)
             assertEquals(
                 """
                 App: 0.8.0
@@ -103,6 +103,8 @@ class LinkStatsTest {
                 Dropped frames: 7
                 Decode p50: 4.3 ms
                 E2E p50: 38.6 ms
+                Decode p99: 12.5 ms
+                E2E p99: 71.4 ms
                 Input lost: 1
                 Keyframes: 8
                 Decoder errors: 2
@@ -117,7 +119,7 @@ class LinkStatsTest {
     @Test
     fun diagnosticsTextBeforeTheFirstFrame() {
         val nan = Double.NaN
-        val n = SessionNumbers(nan, nan, nan, 0, nan, nan, 0, 0, 0)
+        val n = SessionNumbers(nan, nan, nan, 0, nan, nan, nan, nan, 0, 0, 0)
         val lines = diagnosticsText("0.8.0", "14", "Pixel", "2001:db8::7", 47800, n).lines()
         assertTrue(lines.contains("Host: [2001:db8::7]:47800"))
         assertTrue(lines.contains("Ping: -- ms"))

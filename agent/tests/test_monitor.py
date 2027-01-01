@@ -169,3 +169,41 @@ def test_phone_lists_and_picks_a_monitor(two_monitors):
         c.close()
     finally:
         host.stop()
+
+
+def test_capture_size_switch_and_native():
+    host = Host(HostConfig(
+        port=0, width=640, height=360, fps=30, bitrate=1_000_000,
+        capture="synthetic", injector="recording", encoder="libx264",
+        verbose=False, lan_beacon=False,
+    ))
+    def poll_until(cond):
+        deadline = time.monotonic() + 3.0
+        while time.monotonic() < deadline:
+            c.poll(0.05)
+            if cond():
+                return True
+        return False
+
+    try:
+        host.start()
+        c = PhoneClient("127.0.0.1", host.address[1], host.code, host.host_id.hex(), decode=False)
+        assert c.connect(3.0)
+        assert c.caps is not None and (c.caps[0] & 0x40)
+        c.request_capture_size(1280, 720)
+        assert poll_until(lambda: c.capture_size is not None)
+        assert c.capture_size == (1280, 720, 0)
+        assert (host.width, host.height) == (1280, 720)
+        c.capture_size = None
+        c.request_capture_size(0, 0)
+        assert poll_until(lambda: c.capture_size is not None)
+        assert c.capture_size == (640, 360, 0)
+        assert (host.width, host.height) == (640, 360)
+        c.capture_size = None
+        c.request_capture_size(300, 300)
+        assert poll_until(lambda: c.capture_size is not None)
+        assert c.capture_size == (640, 360, 2)
+        assert (host.width, host.height) == (640, 360)
+        c.close()
+    finally:
+        host.stop()

@@ -45,6 +45,11 @@ T_POWER = 0x26  # phone -> host: <u8 action> lock/sign out/sleep/restart
 T_POWER_RESULT = 0x27  # host -> phone: <u8 action, u8 status>
 T_MONITORS = 0x24  # phone -> host: empty = ask list, <u8 index> = pick monitor
 T_MONITORS_RESULT = 0x25  # host -> phone: <u8 current, u8 count, count x (u16 w, u16 h, u8 flags)>
+T_AUDIO = 0x28  # host -> phone: <u32 seq, u64 host_ns, u8 flags, u16 frame_size, bytes opus>
+T_AUDIO_STATE = 0x29  # phone <-> host: <u8 state, u8 reason>
+T_AUDIO_CONFIG = 0x2A  # phone -> host: <u16 bitrate_kbps, u8 channels, u8 reserved>
+T_CAPTURE_SIZE = 0x2B  # phone -> host: <u16 width, u16 height> (0, 0 = native)
+T_CAPTURE_SIZE_RESULT = 0x2C  # host -> phone: <u16 width, u16 height, u8 status>
 T_IDLE = 0x1B  # phone -> host: <u8 idle> (1 = no input, 0 = input is back)
 T_PRIVATE = 0x1C  # phone <-> host: <u8 on> private mode state
 T_CLIPBOARD_SET = 0x1D  # phone -> host: UTF-8 clipboard text (max 8192 bytes)
@@ -151,6 +156,103 @@ def unpack_monitors_result(payload: bytes):
     return current, monitors
 
 
+# Capture resolution (#259). 0, 0 asks for the native monitor size.
+CAPTURE_SIZE_FMT = "<HH"
+CAPTURE_SIZE_RESULT_FMT = "<HHB"
+CAPTURE_SIZE_OK = 0
+CAPTURE_SIZE_NOT_SUPPORTED = 1
+CAPTURE_SIZE_BAD = 2
+
+
+def pack_capture_size(width: int, height: int) -> bytes:
+    """T_CAPTURE_SIZE payload: requested width and height in pixels."""
+    return struct.pack(CAPTURE_SIZE_FMT, width, height)
+
+
+def unpack_capture_size(payload: bytes):
+    """Return (width, height) from T_CAPTURE_SIZE."""
+    if len(payload) != 4:
+        raise ProtocolError("bad capture size payload size")
+    return struct.unpack(CAPTURE_SIZE_FMT, payload)
+
+
+def pack_capture_size_result(width: int, height: int, status: int) -> bytes:
+    """T_CAPTURE_SIZE_RESULT payload: current size and status."""
+    return struct.pack(CAPTURE_SIZE_RESULT_FMT, width, height, status)
+
+
+def unpack_capture_size_result(payload: bytes):
+    """Return (width, height, status) from T_CAPTURE_SIZE_RESULT."""
+    if len(payload) != 5:
+        raise ProtocolError("bad capture size result payload size")
+    return struct.unpack(CAPTURE_SIZE_RESULT_FMT, payload)
+
+
+# Audio streaming (#137). All audio packets use the session key and header.
+AUDIO_HEAD_FMT = "<IQBH"  # seq, host_ns, flags, frame_size
+AUDIO_HEAD_SIZE = struct.calcsize(AUDIO_HEAD_FMT)
+AUDIO_STATE_FMT = "<BB"  # state, reason
+AUDIO_CONFIG_FMT = "<HBB"  # bitrate_kbps, channels, reserved
+AUDIO_FLAG_STEREO = 0x01
+AUDIO_FLAG_SILENCE = 0x02
+AUDIO_STATE_OFF = 0
+AUDIO_STATE_ON = 1
+AUDIO_STATE_UNAVAILABLE = 2
+AUDIO_REASON_OK = 0
+AUDIO_REASON_NO_CAPTURE = 1
+AUDIO_REASON_NO_CODEC = 2
+AUDIO_REASON_NOT_SUPPORTED = 3
+AUDIO_BITRATE_MIN_KBPS = 16
+AUDIO_BITRATE_MAX_KBPS = 128
+AUDIO_BITRATE_DEFAULT_KBPS = 64
+
+
+def pack_audio(seq: int, host_ns: int, flags: int, frame_size: int,
+               opus: bytes) -> bytes:
+    """T_AUDIO payload: audio header followed by one Opus frame."""
+    if len(opus) != frame_size:
+        raise ValueError("audio frame size does not match the payload")
+    return struct.pack(AUDIO_HEAD_FMT, seq, host_ns, flags, frame_size) + opus
+
+
+def unpack_audio(payload: bytes):
+    """Return (seq, host_ns, flags, opus) from T_AUDIO."""
+    if len(payload) < AUDIO_HEAD_SIZE:
+        raise ProtocolError("short audio payload")
+    seq, host_ns, flags, frame_size = struct.unpack_from(AUDIO_HEAD_FMT, payload, 0)
+    opus = payload[AUDIO_HEAD_SIZE:]
+    if len(opus) != frame_size:
+        raise ProtocolError("bad audio frame size")
+    return seq, host_ns, flags, opus
+
+
+def pack_audio_state(state: int, reason: int = AUDIO_REASON_OK) -> bytes:
+    """T_AUDIO_STATE payload: <u8 state, u8 reason>."""
+    if state not in (AUDIO_STATE_OFF, AUDIO_STATE_ON, AUDIO_STATE_UNAVAILABLE):
+        raise ValueError(f"unknown audio state {state}")
+    return struct.pack(AUDIO_STATE_FMT, state, reason)
+
+
+def unpack_audio_state(payload: bytes):
+    """Return (state, reason) from T_AUDIO_STATE."""
+    if len(payload) != 2:
+        raise ProtocolError("bad audio state payload size")
+    return struct.unpack(AUDIO_STATE_FMT, payload)
+
+
+def pack_audio_config(bitrate_kbps: int, channels: int = 2) -> bytes:
+    """T_AUDIO_CONFIG payload. Bitrate is clamped to 16..128 kbps, stereo only."""
+    bitrate = max(AUDIO_BITRATE_MIN_KBPS, min(AUDIO_BITRATE_MAX_KBPS, int(bitrate_kbps)))
+    return struct.pack(AUDIO_CONFIG_FMT, bitrate, 2, 0)
+
+
+def unpack_audio_config(payload: bytes):
+    """Return (bitrate_kbps, channels, reserved) from T_AUDIO_CONFIG."""
+    if len(payload) != 4:
+        raise ProtocolError("bad audio config payload size")
+    return struct.unpack(AUDIO_CONFIG_FMT, payload)
+
+
 # Wake payloads
 WAKE_FMT = "<Q16s"
 WAKE_ACK_FMT = "<16sBB"
@@ -183,6 +285,7 @@ CAP_REJECT_REASON = 0x02
 CAP_AUDIO = 0x04
 CAP_FILE_TRANSFER = 0x08
 CAP_FEC = 0x10
+CAP_CAPTURE_SIZE = 0x40
 
 # Codec ids, in the order of the codec list in the capability block.
 CODEC_H264 = 1

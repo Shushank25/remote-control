@@ -65,6 +65,11 @@ Receiver replay protection: a 4096-packet sliding window rejects duplicate and o
 | 0x25 | MONITORS_RESULT | host -> phone | `<u8 current, u8 count, count x (u16 width, u16 height, u8 flags)>` |
 | 0x26 | POWER | phone -> host | `<u8 action>`: 1 lock, 2 sign out, 3 sleep, 4 restart |
 | 0x27 | POWER_RESULT | host -> phone | `<u8 action, u8 status>`: 0 ok, 1 not supported, 2 failed |
+| 0x28 | AUDIO | host -> phone | `<u32 seq, u64 host_ns, u8 flags, u16 frame_size, bytes opus>` |
+| 0x29 | AUDIO_STATE | phone <-> host | `<u8 state, u8 reason>`: 0 off, 1 on, 2 unavailable |
+| 0x2A | AUDIO_CONFIG | phone -> host | `<u16 bitrate_kbps, u8 channels, u8 reserved>` |
+| 0x2B | CAPTURE_SIZE | phone -> host | `<u16 width, u16 height>`: 0, 0 = native size |
+| 0x2C | CAPTURE_SIZE_RESULT | host -> phone | `<u16 width, u16 height, u8 status>`: 0 ok, 1 not supported, 2 bad |
 
 ### Monitors (#64)
 
@@ -87,6 +92,36 @@ monitor, and answers with `MONITORS_RESULT` (same list, new `current`) and a
 keyframe at the new size. A bad index leaves the current monitor in place and
 the reply has the old `current`. The phone reconfigures its decoder for the
 width and height of the keyframe.
+
+### Audio (#137)
+
+The capability `CAP_AUDIO` (`0x04`) gates audio. The host lists it in `HELLO_ACK`
+only when the phone lists it in `HELLO`. The phone lists it only when it has a
+platform Opus decoder. Audio is off by default: the phone asks first with
+`AUDIO_STATE(1)` and `AUDIO_CONFIG`.
+
+- `AUDIO` (host -> phone): `<u32 seq, u64 host_ns, u8 flags, u16 frame_size,
+  bytes opus>`. One Opus 48 kHz stereo 20 ms frame per datagram. `host_ns` uses
+  the same host clock as video `capture_ns`. Flags: bit 0 stereo, bit 1 silence.
+- `AUDIO_STATE` (both ways): `<u8 state, u8 reason>`. State 0 off, 1 on,
+  2 unavailable. Reason 0 ok, 1 no capture, 2 no codec, 3 audio not
+  supported (the phone did not list `CAP_AUDIO`).
+- `AUDIO_CONFIG` (phone -> host): `<u16 bitrate_kbps, u8 channels, u8 reserved>`.
+  The bitrate is clamped to 16..128 kbps and channels is always 2.
+
+See [AUDIO_DESIGN.md](AUDIO_DESIGN.md) for the full design.
+
+### Capture resolution (#259)
+
+The capability `CAP_CAPTURE_SIZE` (`0x40`) gates this feature. The host lists it
+in `HELLO_ACK` only when the phone lists it in `HELLO`.
+
+The phone sends `CAPTURE_SIZE` with an even width and height. The host accepts
+320..3840 by 180..2160, or `0, 0` for the native size of the shared monitor.
+It rebuilds capture, encoder and pointer mapping, sends a keyframe, then answers
+`CAPTURE_SIZE_RESULT` with the new size and status 0. A bad size leaves the
+stream unchanged and answers status 2 with the current size. An old host answers
+status 1. The phone rebuilds its decoder when the size changes.
 
 ### Power actions (#50)
 
@@ -127,15 +162,18 @@ offset size field
 - An old phone (one-byte `HELLO`) gets a 7-byte `HELLO_ACK` with no capability
   block. An old host (7-byte `HELLO_ACK`) leaves the phone with no
   capabilities. Both cases keep the v1 behaviour.
-- This version advertises the feedback, reject reason and FEC flags, H.264
-  and H.265 (HEVC). Audio and file transfer flags are reserved.
+- This version advertises the feedback, reject reason, audio, FEC and capture
+  size flags, H.264 and H.265 (HEVC). The file transfer flag is reserved.
 - FEC (`0x10`, #135): when the phone sends this flag, the host adds two
   datagrams to each video frame with more than one fragment: the last
   fragment again (new seq, so it is not a replay) and one `VIDEO_FEC` parity
   datagram (XOR of all chunks padded to the longest chunk, plus the frame
   data length). The phone rebuilds any one lost fragment from them. The
   Python phone and the Android app send this flag; an old phone without it
-  gets the old stream. Video has no NACK; a frame that cannot be rebuilt is
+  gets the old stream. FEC is adaptive: the host sends the two extra
+  datagrams only while the phone reports lost frames in T_STATS, and for
+  10 s after the last report. A clean link gets no extra datagrams. Video
+  has no NACK; a frame that cannot be rebuilt is
   still recovered with a keyframe request. `VIDEO_FEC` and the plaintext
   `HELLO_REJECT` header share the id `0x17`: a `VIDEO_FEC` datagram is
   always encrypted and only arrives after `HELLO_ACK`.
@@ -225,17 +263,17 @@ Reliability for input:
 
 ### Idle (T_IDLE)
 
-The phone tells the host when nobody is using it, so the laptop stops
-capturing and encoding.
+The phone tells the host when nobody is using it. The host keeps watching
+the screen, and change detection decides whether frames go out.
 
 - After N seconds without input the phone sends `IDLE` with payload `01`.
   The Android app uses N = 20 s; the Python reference client uses
   `idle_after_s` (0 = off).
-- The host stops capture and encode; no video frames go out while idle. Pings,
-  input acks and control packets still work.
-- Any `INPUT` packet or `IDLE` with payload `00` resumes at once: the host
-  forces a keyframe and sends frames again. An input packet resumes even if
-  the `IDLE(0)` packet was lost.
+- While idle, a changing screen (a video, a download) keeps streaming frames.
+  A still screen sends nothing. Pings, input acks and control packets still
+  work.
+- Any `INPUT` packet or `IDLE` with payload `00` clears the idle flag at once.
+  An input packet clears it even if the `IDLE(0)` packet was lost.
 - Host stats show `client_idle`; the Android stats overlay shows `idle`.
 
 ### Private mode (T_PRIVATE)
@@ -261,7 +299,7 @@ The quality presets are three fixed steps:
 |---|---:|---:|
 | Low | 20 | 1.5 Mbps |
 | Medium | 30 | 2.5 Mbps |
-| High | 60 | 4 Mbps |
+| High | 60 | 8 Mbps |
 
 No new packet type is needed: the phone asks for a step with `QUALITY`
 (0x16), as for the manual presets. The fps values divide the host's 60 Hz

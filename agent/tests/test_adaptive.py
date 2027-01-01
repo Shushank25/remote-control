@@ -10,7 +10,7 @@ from .helpers import LossyProxy, make_host
 
 
 def test_steps_match_quality_presets():
-    assert QUALITY_STEPS == ((20, 1_500_000), (30, 2_500_000), (60, 4_000_000))
+    assert QUALITY_STEPS == ((20, 1_500_000), (30, 2_500_000), (60, 8_000_000))
 
 
 def test_high_loss_steps_down_one_step_and_respects_cooldown():
@@ -41,7 +41,7 @@ def test_good_link_steps_up_one_step_after_cooldown():
     assert ctrl.sample(2.0, 100, 0, 30.0) == (30, 2_500_000)
     # Cooldown blocks a quick second move.
     assert ctrl.sample(4.0, 100, 0, 30.0) is None
-    assert ctrl.sample(8.0, 100, 0, 30.0) == (60, 4_000_000)
+    assert ctrl.sample(8.0, 100, 0, 30.0) == (60, 8_000_000)
     # Already at the highest step: no change.
     assert ctrl.sample(16.0, 100, 0, 30.0) is None
     assert ctrl.step == 2

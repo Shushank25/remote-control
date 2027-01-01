@@ -12,6 +12,7 @@ from __future__ import annotations
 import html
 import json
 import socket
+import sys
 import threading
 import time
 from typing import Optional
@@ -483,6 +484,24 @@ class HostBridge:
         return {}
 
 
+def _window_problem(message: str) -> None:
+    """Print a window problem and also append it to host.log."""
+    line = f"[host] {message}"
+    print(line, flush=True)
+    try:
+        from .__main__ import host_log_path
+
+        path = host_log_path()
+        already = getattr(getattr(sys.stdout, "_log", None), "name", None)
+        if already and str(already) == str(path):
+            return  # the stdout log tee already writes host.log
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with open(path, "a", encoding="utf-8") as log:
+            log.write(line + "\n")
+    except Exception:
+        pass
+
+
 class HostWindow:
     """The pywebview window. WebView2 is the only required runtime.
 
@@ -512,7 +531,7 @@ class HostWindow:
         try:
             import webview
         except Exception as exc:
-            print(f"[host] window not available: {exc!r}", flush=True)
+            _window_problem(f"window not available: {exc!r}")
             return False
         self._webview = webview
         try:
@@ -531,7 +550,7 @@ class HostWindow:
                 zoomable=False,
             )
         except Exception as exc:
-            print(f"[host] window not created: {exc!r}", flush=True)
+            _window_problem(f"window not created: {exc!r}")
             return False
         self.window = win
         self.bridge._window = win
@@ -578,7 +597,7 @@ class HostWindow:
         try:
             self._webview.start(func=func, gui="edgechromium")
         except Exception as exc:
-            print(f"[host] window failed: {exc!r}", flush=True)
+            _window_problem(f"window failed: {exc!r}")
             self.window = None
             if func is not None:
                 func()

@@ -93,3 +93,33 @@ def test_two_lost_fragments_are_not_recovered():
     done = _feed(reasm, rx, datagrams, skip={1, 4})
     assert done is None
     assert reasm.recovered == 0
+
+
+def test_fec_only_while_the_phone_reports_loss():
+    from remotecontrol.host import FEC_HOLD_S, fec_wanted
+    from remotecontrol.protocol import CAP_FEC
+
+    assert fec_wanted(CAP_FEC, None) is False      # no loss report yet
+    assert fec_wanted(CAP_FEC, 0.0) is True        # loss just reported
+    assert fec_wanted(CAP_FEC, FEC_HOLD_S) is True
+    assert fec_wanted(CAP_FEC, FEC_HOLD_S + 0.1) is False  # hold ran out
+    assert fec_wanted(0, 0.0) is False             # phone has no CAP_FEC
+
+
+def test_host_turns_fec_on_after_a_loss_report():
+    from remotecontrol.host import Host, HostConfig
+    from remotecontrol.protocol import pack_stats
+
+    h = Host(HostConfig(
+        port=0, width=640, height=360, fps=30, bitrate=1_000_000,
+        capture="synthetic", injector="recording", verbose=False,
+        encoder="libx264",
+    ))
+    try:
+        assert h._loss_seen_at is None
+        h._on_feedback(pack_stats(30, 0, 0, 0, 0, 0))
+        assert h._loss_seen_at is None       # no loss, FEC stays off
+        h._on_feedback(pack_stats(30, 2, 0, 0, 0, 0))
+        assert h._loss_seen_at is not None   # loss reported, FEC turns on
+    finally:
+        h.stop()
