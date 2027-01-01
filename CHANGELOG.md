@@ -63,6 +63,7 @@
 
 ### Fixed
 
+- **HEVC on Quick Sync:** `hevc_qsv` now sets `forced_idr=1`. Without it, a forced keyframe after the first frame was a TRAIL_R picture, not an IDR. The encoder self-test then rejected `hevc_qsv`, so `auto` with HEVC fell back to software `libx265` (about 45 ms/frame instead of about 17 ms). A phone that lost frames also got no keyframe. 1 test in `test_hevc.py`; test count 326 Python.
 - **Window failure line in host.log (#247):** when the desktop host window cannot start, the reason (`[host] window not available: ...`, `window not created` or `window failed`) now goes to `host.log` as well as the terminal, so a hidden start keeps it. The stdout log tee does not write the line twice. New test in `test_window.py`.
 - **Android QR permission prompt (#178):** when the camera permission is denied, the QR scan screen no longer closes after 2.5 seconds. It stays open and shows an `Open settings` button that opens the app settings page, so the user can allow the camera and return to scan.
 

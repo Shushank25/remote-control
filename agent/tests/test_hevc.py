@@ -63,6 +63,14 @@ def test_hevc_keyframe_detection_bytes():
     assert contains_hevc_keyframe(b"") is False
 
 
+def test_hevc_qsv_option_forces_real_idr_on_every_keyframe():
+    # Without forced_idr, hevc_qsv makes a TRAIL_R picture on a forced
+    # keyframe after the first one, so the open self-test and a phone that
+    # lost frames get no keyframe.
+    from remotecontrol.encoder import ENCODER_OPTIONS
+    assert ENCODER_OPTIONS["hevc_qsv"].get("forced_idr") == "1"
+
+
 def test_pick_codec_and_host_codecs_for():
     assert pick_codec(None) == CODEC_H264
     assert pick_codec((0, (CODEC_H264,))) == CODEC_H264
