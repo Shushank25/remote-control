@@ -12,8 +12,17 @@ from collections import deque
 from dataclasses import dataclass
 from typing import Optional
 
+import numpy as np
+
+from .audio import AUDIO_ENCODERS, AudioCaptureError, OpusEncoder, create_audio_capture
 from .beacon import BEACON_PORT, format_beacon, lan_mac
-from .capture import CaptureSource, capture_fps_timer, create_capture, list_monitors
+from .capture import (
+    CaptureSource,
+    capture_fps_timer,
+    create_capture,
+    list_monitors,
+    scale_capture,
+)
 from .clipboard import ClipboardError, create_clipboard
 from .crypto import (
     DIR_C2H,
@@ -41,13 +50,31 @@ from .inputs import (
     decode_input,
 )
 from .net import format_hostport, open_udp, resolve_host
+from .pacer import pace_plan, send_paced
 from .pairing import load_or_create_pairing, read_pairing, rotate_code
-from .power import run_power
+from .power import POWER_LOCK, run_power
 from .private_mode import PrivateMode
 from .protocol import (
+    AUDIO_BITRATE_DEFAULT_KBPS,
+    AUDIO_BITRATE_MAX_KBPS,
+    AUDIO_BITRATE_MIN_KBPS,
+    AUDIO_FLAG_SILENCE,
+    AUDIO_FLAG_STEREO,
+    AUDIO_REASON_NO_CAPTURE,
+    AUDIO_REASON_NO_CODEC,
+    AUDIO_REASON_NOT_SUPPORTED,
+    AUDIO_REASON_OK,
+    AUDIO_STATE_OFF,
+    AUDIO_STATE_ON,
+    AUDIO_STATE_UNAVAILABLE,
+    CAP_AUDIO,
+    CAP_CAPTURE_SIZE,
     CAP_FEC,
     CAP_FEEDBACK,
     CAP_REJECT_REASON,
+    CAPTURE_SIZE_BAD,
+    CAPTURE_SIZE_NOT_SUPPORTED,
+    CAPTURE_SIZE_OK,
     CLIPBOARD_STATUS_ERROR,
     CLIPBOARD_STATUS_OK,
     CODEC_H264,
@@ -57,6 +84,11 @@ from .protocol import (
     REJECT_BAD_CODE,
     STATS_BITRATE_MAX,
     STATS_BITRATE_MIN,
+    T_AUDIO,
+    T_AUDIO_CONFIG,
+    T_AUDIO_STATE,
+    T_CAPTURE_SIZE,
+    T_CAPTURE_SIZE_RESULT,
     T_CLIPBOARD_DATA,
     T_CLIPBOARD_GET,
     T_CLIPBOARD_SET,
@@ -85,6 +117,9 @@ from .protocol import (
     SecureChannel,
     fragment_frame,
     negotiate_caps,
+    pack_audio,
+    pack_audio_state,
+    pack_capture_size_result,
     pack_clipboard_data,
     pack_header,
     pack_hello_ack,
@@ -95,6 +130,9 @@ from .protocol import (
     parse_hello,
     pick_codec,
     truncate_utf8,
+    unpack_audio_config,
+    unpack_audio_state,
+    unpack_capture_size,
     unpack_header,
     unpack_idle,
     unpack_power,
@@ -102,14 +140,37 @@ from .protocol import (
     unpack_stats,
 )
 from .relay import encode_control, parse_control
+from .stats import SampleSet
 
 # Capabilities the host supports. HELLO_ACK carries the ones both sides
 # share, so an old phone (no capability block) gets the short 7-byte ack.
-HOST_CAPS_FLAGS = CAP_FEEDBACK | CAP_REJECT_REASON | CAP_FEC
+HOST_CAPS_FLAGS = CAP_FEEDBACK | CAP_REJECT_REASON | CAP_AUDIO | CAP_FEC | CAP_CAPTURE_SIZE
 
 # Rate control (Phase 2): forced keyframes are at least this far apart, so a
 # flood of keyframe requests cannot force a keyframe on every frame.
 KEYFRAME_COOLDOWN_S = 0.25
+
+# Rate control: follow the phone's bitrate request when it differs by this
+# much (6 %). A bitrate change now edits the open encoder, so small steps
+# are cheap.
+BITRATE_STEP_MIN = 0.06
+# Queue delay (jitter) above this, with no request from the phone, lowers the
+# bitrate by one small step (25 % max). It clears after the delay is low.
+BITRATE_STEP_MAX = 0.25
+DELAY_HIGH_MS = 40.0
+DELAY_LOW_MS = 20.0
+
+# Adaptive FEC: the parity datagram and the repeated last fragment go out
+# only while the phone reports loss, and for this many seconds after.
+FEC_HOLD_S = 10.0
+
+
+def fec_wanted(caps: Optional[int], loss_age_s: Optional[float],
+               hold_s: float = FEC_HOLD_S) -> bool:
+    """True when the phone set CAP_FEC and reported loss recently."""
+    if caps is None or not (caps & CAP_FEC):
+        return False
+    return loss_age_s is not None and loss_age_s <= hold_s
 
 
 def should_skip_frame(encode_ns: int, fps: int) -> bool:
@@ -124,6 +185,25 @@ def keyframe_allowed(now: float, last_key_at: float, cooldown: float = KEYFRAME_
     if last_key_at <= 0:
         return True
     return now - last_key_at >= cooldown
+
+
+# Stride for the fast sample in frames_differ: a moving screen is caught
+# on a small sample, so the full byte compare only runs for a near-still screen.
+_DIFF_SAMPLE = 8
+
+
+def frames_differ(prev, cur) -> bool:
+    """True when cur is a different picture from prev (None counts as different)."""
+    if prev is None:
+        return True
+    if prev.shape != cur.shape or prev.dtype != cur.dtype:
+        return True
+    # Cheap path: compare every 8th row and column first. Most changed frames
+    # differ here, so the full frame is not read.
+    if not np.array_equal(prev[::_DIFF_SAMPLE, ::_DIFF_SAMPLE], cur[::_DIFF_SAMPLE, ::_DIFF_SAMPLE]):
+        return True
+    # Small changes (a cursor, one pixel) are only in the full compare.
+    return not np.array_equal(prev, cur)
 HOST_CODECS = (CODEC_H264, CODEC_HEVC)
 
 
@@ -141,6 +221,30 @@ CODEC_NAMES = {CODEC_H264: "h264", CODEC_HEVC: "hevc"}
 def codec_names(codecs) -> str:
     """Codec list for logs, for example "h264,hevc"."""
     return ",".join(CODEC_NAMES.get(c, str(c)) for c in codecs) or "none"
+
+
+def _stage_summary(values: deque[float]) -> dict:
+    """p50/p90/p99 of one stage over its rolling window (ms, 3 decimals)."""
+    if not values:
+        return {"n": 0}
+    s = SampleSet(list(values)).summary()
+    return {
+        "n": s["n"],
+        "p50": round(s["p50"], 3),
+        "p90": round(s["p90"], 3),
+        "p99": round(s["p99"], 3),
+    }
+
+
+def _jank_cause(capture: dict, encode: dict, fps: int) -> str:
+    """Name the stage whose p99 is over one frame period, or "none"."""
+    budget = 1000.0 / fps if fps else 33.3
+    worst, cause = budget, "none"
+    if capture.get("n") and capture["p99"] > worst:
+        worst, cause = capture["p99"], "capture"
+    if encode.get("n") and encode["p99"] > worst:
+        worst, cause = encode["p99"], "encode"
+    return cause
 
 
 @dataclass
@@ -166,6 +270,8 @@ class HostConfig:
     # Old behaviour: a client close ends the host. Off for saved pairing so
     # the host stays ready for the next connection.
     stop_on_close: bool = True
+    # Lock the laptop screen when the phone closes the session (#258).
+    lock_on_disconnect: bool = False
     # Drop a session that sends nothing for this many seconds. The phone
     # pings every 0.5 s, so this only fires when the phone is gone and the
     # close message was lost. 0 disables it.
@@ -195,11 +301,20 @@ class HostConfig:
     private_muter: Optional[object] = None
     # Clipboard backend: "auto", "win", "x11", "memory" or "none".
     clipboard: str = "auto"
+    # Audio streaming (#137): "auto" opens WASAPI loopback on the host,
+    # "none" always answers unavailable. Tests pass a fake object in
+    # audio_capture (read() -> s16le PCM frame, close()).
+    audio: str = "auto"
+    audio_capture: Optional[object] = None
+    # Opus encoder from the allowlist (libopus only).
+    audio_encoder: str = "libopus"
 
 
 class Host:
     def __init__(self, cfg: Optional[HostConfig] = None):
         self.cfg = cfg or HostConfig()
+        if self.cfg.audio_encoder not in AUDIO_ENCODERS:
+            raise ValueError(f"unknown audio encoder {self.cfg.audio_encoder!r}")
         warnings.simplefilter("ignore")
         saved_info = None
         if self.cfg.code:
@@ -240,8 +355,10 @@ class Host:
         self.path: Optional[str] = None
         self._relay_client_addr: Optional[tuple] = None
         self._relay_source: Optional[tuple] = None
-        # True while the phone has no input (T_IDLE). The video loop then
-        # stops capturing and encoding until input or T_IDLE(0) comes back.
+        # True while the phone has no input (T_IDLE). Info only: change
+        # detection already stops frames on a still screen, and a changing
+        # screen (a video, a download) must keep streaming while the phone
+        # has no input.
         self._idle = False
         # Last auto-update message, shown in the tray menu when set.
         self.update_message: Optional[str] = None
@@ -274,14 +391,21 @@ class Host:
         self._pending_quality: Optional[tuple] = None
         # Phone rate request from T_STATS, applied by the video thread.
         self._pending_bitrate: Optional[int] = None
+        self._delay_lowered = False
         # Rate control (Phase 2): last encode time, last forced keyframe time
         # and the count of frames dropped because the encoder was too slow.
         self._last_encode_ns = 0
         self._last_key_at = 0.0
         self.frames_skipped = 0
+        # Change detection: the last frame that was encoded, kept to compare
+        # the next grabbed frame against it. None means the next frame is new.
+        self._last_frame = None
+        self.frames_unchanged = 0
         # Shared monitor (#64): picked from the phone or by --monitor.
         self._monitor = self.cfg.monitor
         self._pending_monitor: Optional[int] = None
+        # Capture resolution (#259): None until the phone asks for a size.
+        self._pending_capture_size: Optional[tuple] = None
         self._last_frame_at = 0.0
         self.injector: Injector = create_injector(
             self.cfg.injector, self.width, self.height, self.capture.left, self.capture.top
@@ -326,6 +450,9 @@ class Host:
         self.bytes_sent = 0
         self.encode_ms_total = 0.0
         self.capture_ms_total = 0.0
+        # Rolling per-stage samples (last 300 sent frames) for p50/p90/p99.
+        self.encode_samples: deque[float] = deque(maxlen=300)
+        self.capture_samples: deque[float] = deque(maxlen=300)
         self.last_fps = 0.0
         self.inputs_applied = 0
         self.inputs_duplicate = 0
@@ -333,7 +460,13 @@ class Host:
         self.clipboard_gets = 0
         self.keyframes_sent = 0
         self.feedback_packets = 0
+        self.audio_frames_sent = 0
+        self.audio_bytes_sent = 0
         self.client_feedback: Optional[dict] = None
+        self._loss_seen_at: Optional[float] = None
+        self._prep_raw = None
+        self._prep_frame = None
+        self._prep_encoder = None
         self.input_detail = {
             "moves": 0, "left_down": 0, "left_up": 0, "right_down": 0,
             "right_up": 0, "middle_down": 0, "middle_up": 0,
@@ -345,6 +478,13 @@ class Host:
             muter=self.cfg.private_muter,
             on_change=self._on_private_change,
         )
+        # Audio streaming (#137): off by default; the phone asks first.
+        self._audio_requested = threading.Event()
+        self._audio_running = False
+        self._audio_bitrate_kbps = AUDIO_BITRATE_DEFAULT_KBPS
+        self._audio_lock = threading.Lock()
+        self._audio_capture_obj = None
+        self._audio_encoder_obj = None
 
     # -- lifecycle ---------------------------------------------------------
     def start(self) -> None:
@@ -356,6 +496,7 @@ class Host:
             threading.Thread(target=self._input_loop, name="rc-input", daemon=True),
             threading.Thread(target=self._clipboard_loop, name="rc-clip", daemon=True),
             threading.Thread(target=self._power_loop, name="rc-power", daemon=True),
+            threading.Thread(target=self._audio_loop, name="rc-audio", daemon=True),
         ]
         if self.relay_addr is not None:
             self._threads.append(
@@ -429,6 +570,7 @@ class Host:
             self.private_mode.close()
         except Exception:
             pass
+        self._audio_requested.clear()
         self._stop.set()
         for t in self._threads:
             t.join(timeout=2.0)
@@ -484,6 +626,10 @@ class Host:
             self._connected_at = None
             self.path = None
             self._idle = False
+        self._audio_requested.clear()
+        self._audio_running = False
+        self._audio_bitrate_kbps = AUDIO_BITRATE_DEFAULT_KBPS
+        self._last_frame = None
         with self._keyframe_lock:
             self._keyframe_wanted = True
         # A disconnect turns private mode off: the screen and sound come back.
@@ -629,6 +775,10 @@ class Host:
             self._deduper = InputDeduper()
             self._idle = False
             self.session_caps = session_caps
+            # A new session starts with audio off.
+            self._audio_requested.clear()
+            self._audio_running = False
+            self._audio_bitrate_kbps = AUDIO_BITRATE_DEFAULT_KBPS
             self._pending_bitrate = None
             self.path = "relay" if self._is_relay_addr(addr) else "direct"
         with self.stats_lock:
@@ -709,18 +859,14 @@ class Host:
                 self._relay_client_addr = (ip, port)
 
     def _set_client_idle(self, idle: bool) -> None:
-        """Idle-aware streaming: stop encoding while the phone has no input."""
+        """Note that the phone has no input. Video keeps going on change."""
         with self._state_lock:
             if self._idle == idle:
                 return
             self._idle = idle
-        if not idle:
-            # Resume at once with a keyframe so the phone has a picture again.
-            with self._keyframe_lock:
-                self._keyframe_wanted = True
         if self.cfg.verbose:
             print(
-                f"[host] phone {'idle: frames paused' if idle else 'active: frames resumed'}",
+                f"[host] phone {'idle' if idle else 'active'}",
                 flush=True,
             )
 
@@ -763,7 +909,7 @@ class Host:
             return
         if t == T_INPUT:
             if self._idle:
-                # Input is back: resume at once, even if T_IDLE(0) was lost.
+                # Input is back, even if T_IDLE(0) was lost.
                 self._set_client_idle(False)
             seq, event = decode_input(payload)
             if self._deduper.accept(seq):
@@ -817,6 +963,27 @@ class Host:
                 # Picked by the phone: the video thread switches the capture
                 # and answers with the new list.
                 self._pending_monitor = payload[0]
+        elif t == T_CAPTURE_SIZE:
+            # Phone picked a capture size (#259). The video thread applies it.
+            if self.session_caps is None or not (self.session_caps[0] & CAP_CAPTURE_SIZE):
+                self._send_control(
+                    T_CAPTURE_SIZE_RESULT,
+                    pack_capture_size_result(self.width, self.height, CAPTURE_SIZE_NOT_SUPPORTED),
+                )
+            else:
+                try:
+                    width, height = unpack_capture_size(payload)
+                except ProtocolError:
+                    self._send_control(
+                        T_CAPTURE_SIZE_RESULT,
+                        pack_capture_size_result(self.width, self.height, CAPTURE_SIZE_BAD),
+                    )
+                else:
+                    self._pending_capture_size = (width, height)
+        elif t == T_AUDIO_STATE:
+            self._on_audio_state(payload)
+        elif t == T_AUDIO_CONFIG:
+            self._on_audio_config(payload)
         # Unknown types are ignored.
 
     def _on_feedback(self, payload: bytes) -> None:
@@ -837,10 +1004,193 @@ class Host:
                 "rtt_ms": rtt_us / 1000.0,
                 "requested_bitrate": want,
             }
-        if want > 0 and abs(want - self._bitrate) * 10 >= self._bitrate:
-            # Follow the phone's request only when it differs by 10 % or more,
-            # so the encoder is not rebuilt on every feedback packet.
-            self._pending_bitrate = want
+        if lost > 0:
+            self._loss_seen_at = time.monotonic()
+        jitter_ms = jitter_us / 1000.0
+        delay_high = jitter_ms >= DELAY_HIGH_MS
+        if want > 0:
+            if abs(want - self._bitrate) >= self._bitrate * BITRATE_STEP_MIN:
+                # Small steps are cheap now, so follow 6 % changes.
+                self._pending_bitrate = want
+        elif delay_high and not self._delay_lowered:
+            # No request from the phone, but the queue delay is high: lower
+            # the bitrate by one small step (25 % max) until the delay drops.
+            step = max(1, int(self._bitrate * BITRATE_STEP_MAX))
+            self._pending_bitrate = max(STATS_BITRATE_MIN, self._bitrate - step)
+        if jitter_ms <= DELAY_LOW_MS:
+            self._delay_lowered = False
+        elif delay_high:
+            self._delay_lowered = True
+
+    # -- audio streaming (#137) --------------------------------------------
+    def _audio_capable(self) -> bool:
+        caps = self.session_caps
+        return caps is not None and bool(caps[0] & CAP_AUDIO)
+
+    def _on_audio_state(self, payload: bytes) -> None:
+        """T_AUDIO_STATE from the phone: turn audio on or off."""
+        try:
+            state, _reason = unpack_audio_state(payload)
+        except ProtocolError:
+            return
+        if not self._audio_capable():
+            if state == AUDIO_STATE_ON:
+                self._send_control(
+                    T_AUDIO_STATE,
+                    pack_audio_state(AUDIO_STATE_UNAVAILABLE, AUDIO_REASON_NOT_SUPPORTED),
+                )
+            return
+        if state == AUDIO_STATE_ON:
+            if self._audio_requested.is_set():
+                # A resent ON: answer again so the phone is not left waiting.
+                if self._audio_running:
+                    self._send_control(T_AUDIO_STATE, pack_audio_state(AUDIO_STATE_ON, AUDIO_REASON_OK))
+                return
+            self._audio_requested.set()
+        elif state == AUDIO_STATE_OFF:
+            if not self._audio_requested.is_set():
+                return
+            self._audio_requested.clear()
+            self._audio_running = False
+            self._send_control(T_AUDIO_STATE, pack_audio_state(AUDIO_STATE_OFF, AUDIO_REASON_OK))
+
+    def _on_audio_config(self, payload: bytes) -> None:
+        """T_AUDIO_CONFIG from the phone: set the Opus bitrate (stereo only)."""
+        if not self._audio_capable():
+            return
+        try:
+            kbps, channels, _reserved = unpack_audio_config(payload)
+        except ProtocolError:
+            return
+        if channels != 2:
+            return
+        kbps = max(AUDIO_BITRATE_MIN_KBPS, min(AUDIO_BITRATE_MAX_KBPS, kbps))
+        self._audio_bitrate_kbps = kbps
+
+    def _open_audio_capture(self):
+        if self.cfg.audio == "none":
+            raise AudioCaptureError("audio capture is off")
+        if self.cfg.audio_capture is not None:
+            return self.cfg.audio_capture
+        return create_audio_capture()
+
+    def _audio_send_state(self, session: Optional[int], state: int, reason: int) -> None:
+        if session is None:
+            return
+        with self._state_lock:
+            if self.session != session:
+                return
+        self._send_control(T_AUDIO_STATE, pack_audio_state(state, reason))
+
+    def _audio_fail(self, session: Optional[int], reason: int) -> None:
+        """Audio could not start or stopped; video keeps running."""
+        self._audio_requested.clear()
+        self._audio_running = False
+        self._audio_send_state(session, AUDIO_STATE_UNAVAILABLE, reason)
+        if self.cfg.verbose:
+            print(f"[host] audio unavailable (reason {reason})", flush=True)
+
+    def _audio_loop(self) -> None:
+        """Capture loopback audio and send Opus frames off the network thread."""
+        while not self._stop.is_set():
+            if not self._audio_requested.wait(0.05):
+                continue
+            if self._stop.is_set():
+                break
+            with self._state_lock:
+                session = self.session
+                caps = self.session_caps
+            if session is None or caps is None or not (caps[0] & CAP_AUDIO):
+                self._audio_fail(session, AUDIO_REASON_NOT_SUPPORTED)
+                continue
+            capture = None
+            encoder = None
+            try:
+                capture = self._open_audio_capture()
+                encoder = OpusEncoder(self._audio_bitrate_kbps, codec=self.cfg.audio_encoder)
+            except AudioCaptureError as exc:
+                if self.cfg.verbose:
+                    print(f"[host] audio capture unavailable: {exc}", flush=True)
+                if encoder is not None:
+                    encoder.close()
+                if capture is not None:
+                    capture.close()
+                self._audio_fail(session, AUDIO_REASON_NO_CAPTURE)
+                continue
+            except Exception as exc:
+                if self.cfg.verbose:
+                    print(f"[host] audio encoder unavailable: {exc}", flush=True)
+                if capture is not None:
+                    capture.close()
+                self._audio_fail(session, AUDIO_REASON_NO_CODEC)
+                continue
+            with self._audio_lock:
+                self._audio_capture_obj = capture
+                self._audio_encoder_obj = encoder
+            self._audio_running = True
+            self._audio_send_state(session, AUDIO_STATE_ON, AUDIO_REASON_OK)
+            if self.cfg.verbose:
+                print(f"[host] audio on ({encoder.bitrate_kbps} kbps)", flush=True)
+            seq = 0
+            try:
+                while not self._stop.is_set() and self._audio_requested.is_set():
+                    with self._state_lock:
+                        if self.session != session:
+                            break
+                    # Follow a bitrate change from AUDIO_CONFIG (rebuild encoder).
+                    want = self._audio_bitrate_kbps
+                    if want != encoder.bitrate_kbps:
+                        new_encoder = OpusEncoder(want, codec=self.cfg.audio_encoder)
+                        with self._audio_lock:
+                            old, self._audio_encoder_obj = self._audio_encoder_obj, new_encoder
+                        encoder = new_encoder
+                        if old is not None:
+                            old.close()
+                        if self.cfg.verbose:
+                            print(f"[host] audio bitrate {want} kbps", flush=True)
+                    cap_ns = time.monotonic_ns()
+                    pcm = capture.read()
+                    if self._idle or self._paused:
+                        # No audio while the phone has no input or host paused.
+                        continue
+                    with self._audio_lock:
+                        opus = encoder.encode(pcm)
+                    if not opus:
+                        continue
+                    seq = (seq + 1) & 0xFFFFFFFF
+                    flags = AUDIO_FLAG_STEREO
+                    if pcm.count(0) == len(pcm):
+                        flags |= AUDIO_FLAG_SILENCE
+                    payload = pack_audio(seq, cap_ns, flags, len(opus), opus)
+                    with self._state_lock:
+                        if self.session != session:
+                            break
+                        client, chan = self.client_addr, self.h2c
+                    if client is None or chan is None:
+                        break
+                    self._send_to(client, chan.seal(T_AUDIO, payload))
+                    with self.stats_lock:
+                        self.audio_frames_sent += 1
+                        self.audio_bytes_sent += len(opus)
+            except AudioCaptureError as exc:
+                if self.cfg.verbose and not self._stop.is_set():
+                    print(f"[host] audio capture stopped: {exc}", flush=True)
+                if self._audio_requested.is_set() and not self._stop.is_set():
+                    self._audio_fail(session, AUDIO_REASON_NO_CAPTURE)
+            except Exception as exc:
+                if self.cfg.verbose and not self._stop.is_set():
+                    print(f"[host] audio stopped: {exc!r}", flush=True)
+                if self._audio_requested.is_set() and not self._stop.is_set():
+                    self._audio_fail(session, AUDIO_REASON_NO_CODEC)
+            finally:
+                self._audio_running = False
+                with self._audio_lock:
+                    self._audio_capture_obj = None
+                    self._audio_encoder_obj = None
+                if encoder is not None:
+                    encoder.close()
+                if capture is not None:
+                    capture.close()
 
     # -- input injection ---------------------------------------------------
     def _input_loop(self) -> None:
@@ -867,6 +1217,10 @@ class Host:
                 if self.cfg.verbose:
                     print("[host] client closed the session")
                 self._close_session()
+                if self.cfg.lock_on_disconnect:
+                    status = run_power(POWER_LOCK)
+                    if self.cfg.verbose:
+                        print(f"[host] lock on disconnect: status {status}", flush=True)
                 if self.cfg.stop_on_close:
                     self._stop.set()
 
@@ -942,9 +1296,13 @@ class Host:
             caps = self.session_caps
         if client is None or chan is None:
             return
-        # Loss repair (#135): extra repeat + parity fragments only go to a
-        # phone that advertised CAP_FEC, so old phones see the old stream.
-        fec = bool(caps is not None and caps[0] & CAP_FEC)
+        # Loss repair (#135): extra repeat + parity fragments go to a phone
+        # that advertised CAP_FEC, and only while it reports loss (plus a
+        # short hold), so a clean link carries no extra datagrams.
+        age = None
+        if self._loss_seen_at is not None:
+            age = time.monotonic() - self._loss_seen_at
+        fec = fec_wanted(caps[0] if caps is not None else None, age)
         datagrams = fragment_frame(
             chan,
             frame_id,
@@ -957,8 +1315,10 @@ class Host:
             self.cfg.mtu,
             fec=fec,
         )
-        for d in datagrams:
-            self._send_to(client, d)
+        # Pacer: spread a multi-datagram frame over a short window so the
+        # burst does not fill the router queue on a slow link.
+        batch, wait_s = pace_plan(len(datagrams), self._quality_fps)
+        send_paced(lambda d: self._send_to(client, d), datagrams, batch, wait_s)
         with self.stats_lock:
             self.frames_sent += 1
             self.fragments_sent += len(datagrams)
@@ -973,17 +1333,13 @@ class Host:
             next(timer)
             with self._state_lock:
                 has_client = self.client_addr is not None
-            if not has_client or self._idle or self._paused:
+            if not has_client or self._paused:
                 time.sleep(0.005)
                 continue
             cap_t0 = time.monotonic_ns()
             with self._pipeline_lock:
                 try:
-                    frame = self.capture.grab()
-                    # Convert here, not in the video loop, so the video loop
-                    # only encodes and sends. The conversion is part of
-                    # capture time.
-                    frame = self.encoder.prepare(frame)
+                    frame = self._prepare_frame(self.capture.grab())
                 except Exception as exc:
                     if self._stop.is_set():
                         break
@@ -1003,10 +1359,29 @@ class Host:
                 except queue.Full:
                     pass
 
+    def _prepare_frame(self, raw):
+        """Convert and scale one grabbed frame, reusing the last result.
+
+        DXGI returns the same object while the screen is still. Reuse the
+        prepared frame then, to skip the convert and scale cost. A changed
+        screen gives a new object. The cache is dropped when the encoder or
+        the capture size changes.
+        """
+        if (raw is self._prep_raw and self._prep_frame is not None
+                and self.encoder is self._prep_encoder):
+            return self._prep_frame
+        frame = self.encoder.prepare(raw)
+        self._prep_raw = raw
+        self._prep_frame = frame
+        self._prep_encoder = self.encoder
+        return frame
+
     def _restart_capture(self, exc: Exception) -> None:
         """Build a new capture source after an error, keeping the stream size."""
         if self.cfg.verbose:
             print(f"[host] capture error: {exc!r}; restarting capture", flush=True)
+        self._prep_raw = None
+        self._prep_frame = None
         old, self.capture = self.capture, None
         if old is not None:
             try:
@@ -1073,10 +1448,10 @@ class Host:
                 self._drain_capture_q()
                 time.sleep(0.005)
                 continue
-            if self._idle or self._paused:
-                # Idle streaming (no input from the phone) or pause control
-                # from the tray: do not capture or encode. Input or resume
-                # sends a keyframe.
+            if self._paused:
+                # Pause control from the tray: do not capture or encode.
+                # Resume sends a keyframe. A phone with no input (T_IDLE)
+                # does not pause video; change detection skips still frames.
                 self._drain_capture_q()
                 time.sleep(0.005)
                 continue
@@ -1103,6 +1478,10 @@ class Host:
                 # Clear first so a pick made during the switch is not lost.
                 self._pending_monitor = None
                 self._apply_monitor(pending_monitor)
+            pending_size = self._pending_capture_size
+            if pending_size is not None:
+                self._pending_capture_size = None
+                self._apply_capture_size(*pending_size)
             if self._quality_fps < self.cfg.fps:
                 now = time.monotonic()
                 if now - self._last_frame_at < 1.0 / self._quality_fps - 0.003:
@@ -1116,11 +1495,19 @@ class Host:
 
             with self._keyframe_lock:
                 want_key = self._keyframe_wanted
-            if want_key and keyframe_allowed(time.monotonic(), self._last_key_at):
+            force_key = want_key and keyframe_allowed(time.monotonic(), self._last_key_at)
+            if not force_key and not frames_differ(self._last_frame, frame):
+                # Change detection: the screen did not change. Do not encode
+                # or send. The phone keeps the last decoded frame on screen.
+                with self.stats_lock:
+                    self.frames_unchanged += 1
+                continue
+            if force_key:
                 with self._keyframe_lock:
                     self._keyframe_wanted = False
                 self._last_key_at = time.monotonic()
                 self.encoder.force_keyframe()
+            self._last_frame = frame.copy()
 
             enc_t0 = time.monotonic_ns()
             packets = self.encoder.encode(frame)
@@ -1139,8 +1526,12 @@ class Host:
             self._take_frame(self._frame_id, cap_t1, enc_t1, data, key)
 
             with self.stats_lock:
-                self.encode_ms_total += (enc_t1 - enc_t0) / 1e6
-                self.capture_ms_total += (cap_t1 - cap_t0) / 1e6
+                enc_ms = (enc_t1 - enc_t0) / 1e6
+                cap_ms = (cap_t1 - cap_t0) / 1e6
+                self.encode_ms_total += enc_ms
+                self.capture_ms_total += cap_ms
+                self.encode_samples.append(enc_ms)
+                self.capture_samples.append(cap_ms)
                 window_frames += 1
                 now = time.monotonic()
                 if now - window_start >= 1.0:
@@ -1173,6 +1564,7 @@ class Host:
                 return False
             self.encoder = new
             old.close()
+        self._last_frame = None
         with self._keyframe_lock:
             self._keyframe_wanted = True
         return True
@@ -1181,18 +1573,24 @@ class Host:
         """Switch the video fps and bitrate (same resolution) at runtime."""
         self._quality_fps = fps
         if bitrate != self._bitrate:
-            old = self.encoder
-            try:
-                self.encoder = H264Encoder(
-                    self.width, self.height, self.cfg.fps, bitrate,
-                    encoder=old.name,
-                )
+            # Change the bitrate on the open encoder first (no rebuild, no
+            # decoder reset). Rebuild only when the codec rejects the value.
+            if self.encoder.set_bitrate(bitrate):
                 self._bitrate = bitrate
-                old.close()
-            except Exception as exc:
-                if self.cfg.verbose:
-                    print(f"[host] quality change failed: {exc!r}. "
-                          "The old quality stays; try the change again.", flush=True)
+            else:
+                old = self.encoder
+                try:
+                    self.encoder = H264Encoder(
+                        self.width, self.height, self.cfg.fps, bitrate,
+                        encoder=old.name,
+                    )
+                    self._bitrate = bitrate
+                    old.close()
+                except Exception as exc:
+                    if self.cfg.verbose:
+                        print(f"[host] quality change failed: {exc!r}. "
+                              "The old quality stays; try the change again.", flush=True)
+        self._last_frame = None
         with self._keyframe_lock:
             self._keyframe_wanted = True
         if self.cfg.verbose:
@@ -1242,6 +1640,7 @@ class Host:
             self.capture, self.encoder = new_cap, new_enc
             self.width, self.height = new_cap.width, new_cap.height
             self._monitor = index
+            self._last_frame = None
             self._drain_capture_q()
         # Swap and close the old injector under the lock, so the input
         # thread cannot call apply() on it after close().
@@ -1259,9 +1658,77 @@ class Host:
             )
         self._send_monitors_result()
 
+    def _apply_capture_size(self, width: int, height: int) -> None:
+        """Change the shared capture size. 0, 0 means the native size."""
+        if (width == 0 and height == 0):
+            want_w, want_h = None, None
+        elif (width % 2 or height % 2 or not (320 <= width <= 3840)
+              or not (180 <= height <= 2160)):
+            self._send_control(
+                T_CAPTURE_SIZE_RESULT,
+                pack_capture_size_result(self.width, self.height, CAPTURE_SIZE_BAD),
+            )
+            return
+        else:
+            want_w, want_h = width, height
+        try:
+            base_cap = create_capture(
+                self.cfg.capture, self.cfg.width, self.cfg.height, self._monitor
+            )
+            if want_w is None:
+                want_w, want_h = base_cap.width, base_cap.height
+            new_cap = scale_capture(base_cap, want_w, want_h)
+        except Exception as exc:
+            if self.cfg.verbose:
+                print(f"[host] capture size change failed: {exc!r}", flush=True)
+            self._send_control(
+                T_CAPTURE_SIZE_RESULT,
+                pack_capture_size_result(self.width, self.height, CAPTURE_SIZE_BAD),
+            )
+            return
+        old_cap, old_enc, old_inj = self.capture, self.encoder, self.injector
+        try:
+            new_enc = H264Encoder(
+                new_cap.width, new_cap.height, self.cfg.fps, self._bitrate,
+                encoder=old_enc.name,
+            )
+            new_inj = create_injector(
+                self.cfg.injector, new_cap.width, new_cap.height,
+                new_cap.left, new_cap.top,
+            )
+        except Exception as exc:
+            new_cap.close()
+            if self.cfg.verbose:
+                print(f"[host] capture size change failed: {exc!r}", flush=True)
+            self._send_control(
+                T_CAPTURE_SIZE_RESULT,
+                pack_capture_size_result(self.width, self.height, CAPTURE_SIZE_BAD),
+            )
+            return
+        with self._pipeline_lock:
+            self.capture, self.encoder = new_cap, new_enc
+            self.width, self.height = new_cap.width, new_cap.height
+            self._last_frame = None
+            self._drain_capture_q()
+        with self._injector_lock:
+            self.injector = new_inj
+            old_inj.close()
+        old_enc.close()
+        old_cap.close()
+        with self._keyframe_lock:
+            self._keyframe_wanted = True
+        if self.cfg.verbose:
+            print(f"[host] capture size set: {self.width}x{self.height}", flush=True)
+        self._send_control(
+            T_CAPTURE_SIZE_RESULT,
+            pack_capture_size_result(self.width, self.height, CAPTURE_SIZE_OK),
+        )
+
     def stats_snapshot(self) -> dict:
         with self.stats_lock:
             fs = self.frames_sent
+            stage_capture = _stage_summary(self.capture_samples)
+            stage_encode = _stage_summary(self.encode_samples)
             return {
                 "frames_sent": fs,
                 "fragments_sent": self.fragments_sent,
@@ -1269,8 +1736,12 @@ class Host:
                 "fps": round(self.last_fps, 1),
                 "avg_encode_ms": round(self.encode_ms_total / fs, 3) if fs else 0.0,
                 "avg_capture_ms": round(self.capture_ms_total / fs, 3) if fs else 0.0,
+                "capture_stats": stage_capture,
+                "encode_stats": stage_encode,
+                "jank_cause": _jank_cause(stage_capture, stage_encode, self._quality_fps),
                 "keyframes_sent": self.keyframes_sent,
                 "frames_skipped": self.frames_skipped,
+                "frames_unchanged": self.frames_unchanged,
                 "paused": self._paused,
                 "inputs_applied": self.inputs_applied,
                 "inputs_duplicate": self.inputs_duplicate,
@@ -1289,6 +1760,10 @@ class Host:
                     dict(self.client_feedback) if self.client_feedback else None
                 ),
                 "client_idle": self._idle,
+                "audio_active": self._audio_running,
+                "audio_bitrate_kbps": self._audio_bitrate_kbps,
+                "audio_frames_sent": self.audio_frames_sent,
+                "audio_bytes_sent": self.audio_bytes_sent,
                 "private": self.private_mode.active,
                 "path": self.path,
             }

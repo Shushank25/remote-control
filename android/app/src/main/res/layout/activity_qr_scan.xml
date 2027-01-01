@@ -79,13 +79,29 @@
             android:textColor="@color/rc_dim"
             android:textSize="@dimen/text_cap" />
 
-        <Button
-            android:id="@+id/qrCancel"
-            style="@style/ButtonSecondary"
+        <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="@dimen/space_3"
-            android:text="@string/action_cancel"
-            android:contentDescription="@string/cd_qr_cancel" />
+            android:orientation="horizontal">
+
+            <Button
+                android:id="@+id/qrTorch"
+                style="@style/ButtonSecondary"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:layout_marginEnd="@dimen/space_2"
+                android:text="@string/qr_torch_on" />
+
+            <Button
+                android:id="@+id/qrCancel"
+                style="@style/ButtonSecondary"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:text="@string/action_cancel"
+                android:contentDescription="@string/cd_qr_cancel" />
+        </LinearLayout>
     </LinearLayout>
 </FrameLayout>

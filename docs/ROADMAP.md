@@ -14,12 +14,20 @@ It is short on purpose. The code and the tests are the source of truth.
 - Video loss repair (#135): the host repeats the last fragment and adds one parity fragment; the Python phone and the Android app rebuild one lost fragment. Video uses no NACK; a frame that cannot be rebuilt uses a keyframe request.
 - HEVC (H.265): the Python host and phone and the Android app use HEVC when the phone decoder supports it, with H.264 fallback.
 - Encoder probe: `--probe-encoders` times NVENC, Quick Sync, AMF, Media Foundation and libx264 (#91).
+- Desktop host window and tray menu: the Windows host opens a pywebview window (Edge WebView2) with the D1 to D5 pages for status, pairing, session and settings. The close button hides it to the tray, the tray menu opens each page, and `--no-window` turns the window off. Tests in `test_window.py`.
 
 ## Next, not started
 
 - Run the app on a real phone with Android 15, for its foreground-service rules.
 - Relay: NAT hole punching.
-- Pairing: forward secrecy, a PAKE, and authentication for relay control messages. (QR pairing is in 0.7.0.)
+- Pairing: forward secrecy, a PAKE, and authentication for relay control messages. (QR pairing is in 0.7.0.) Design note: [PAKE_DESIGN.md](PAKE_DESIGN.md). Implementation tasks that follow:
+  - Add a capability flag (for example 0x20) for PAKE / forward secrecy in the handshake.
+  - CPace over X25519 inside `HELLO` / `HELLO_ACK`, with fallback to the current PBKDF2 path.
+  - Derive session keys from the CPace shared secret instead of the PBKDF2 master key.
+  - Update `docs/PROTOCOL.md`, `docs/protocol_vectors.json`, `tools/gen_vectors.py` and the Android parity tests.
+  - Decide whether relay room binding and wake keys stay on PBKDF2 or move to a code-derived key.
+  - Check X25519 support on Android API 28; fall back to P-256 + SPAKE2 if needed.
+  - Update `docs/ARCHITECTURE.md` and the README known-limits line to drop "no forward secrecy and no PAKE".
 
 ## Good first tasks
 

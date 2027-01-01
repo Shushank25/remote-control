@@ -97,6 +97,18 @@
         <item name="android:textColor">@color/rc_on_accent</item>
     </style>
 
+    <!-- Larger touch target for the main session controls (#188).
+         Only the minimum size changes, so the text and padding stay compact. -->
+    <style name="KeyButtonLarge" parent="KeyButton">
+        <item name="android:minHeight">@dimen/target_large</item>
+        <item name="android:minWidth">@dimen/target_large</item>
+    </style>
+
+    <style name="KeyButtonPrimaryLarge" parent="KeyButtonLarge">
+        <item name="android:background">@drawable/bg_btn_primary</item>
+        <item name="android:textColor">@color/rc_on_accent</item>
+    </style>
+
     <style name="ButtonGhost">
         <item name="android:background">@drawable/bg_btn_ghost</item>
         <item name="android:textColor">@color/rc_accent</item>

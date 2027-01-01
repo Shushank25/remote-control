@@ -204,6 +204,13 @@
                     android:singleLine="true"
                     android:fontFamily="monospace"
                     android:contentDescription="@string/cd_host_id" />
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="@dimen/space_1"
+                    android:text="@string/help_host_id"
+                    android:textColor="@color/rc_dim"
+                    android:textSize="@dimen/text_cap" />
 
                 <TextView
                     style="@style/Caption"
@@ -222,6 +229,13 @@
                     android:inputType="textCapWords"
                     android:singleLine="true"
                     android:contentDescription="@string/cd_laptop_name" />
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="@dimen/space_1"
+                    android:text="@string/help_laptop_name"
+                    android:textColor="@color/rc_dim"
+                    android:textSize="@dimen/text_cap" />
 
                 <TextView
                     style="@style/Caption"
@@ -240,6 +254,13 @@
                     android:inputType="textUri"
                     android:singleLine="true"
                     android:contentDescription="@string/cd_tailscale" />
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="@dimen/space_1"
+                    android:text="@string/help_tailscale_address"
+                    android:textColor="@color/rc_dim"
+                    android:textSize="@dimen/text_cap" />
 
                 <LinearLayout
                     android:layout_width="match_parent"
@@ -270,6 +291,13 @@
                             android:inputType="textUri"
                             android:singleLine="true"
                             android:contentDescription="@string/cd_relay" />
+                        <TextView
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="@dimen/space_1"
+                            android:text="@string/help_relay_address"
+                            android:textColor="@color/rc_dim"
+                            android:textSize="@dimen/text_cap" />
                     </LinearLayout>
 
                     <LinearLayout
@@ -295,6 +323,13 @@
                             android:inputType="textNoSuggestions"
                             android:singleLine="true"
                             android:contentDescription="@string/cd_relay_room" />
+                        <TextView
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="@dimen/space_1"
+                            android:text="@string/help_relay_room"
+                            android:textColor="@color/rc_dim"
+                            android:textSize="@dimen/text_cap" />
                     </LinearLayout>
                 </LinearLayout>
 
@@ -329,6 +364,13 @@
                             android:singleLine="true"
                             android:fontFamily="monospace"
                             android:contentDescription="@string/cd_mac" />
+                        <TextView
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="@dimen/space_1"
+                            android:text="@string/help_mac_address"
+                            android:textColor="@color/rc_dim"
+                            android:textSize="@dimen/text_cap" />
                     </LinearLayout>
 
                     <LinearLayout
@@ -354,6 +396,13 @@
                             android:singleLine="true"
                             android:text="47822"
                             android:contentDescription="@string/cd_helper_port" />
+                        <TextView
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="@dimen/space_1"
+                            android:text="@string/help_helper_port"
+                            android:textColor="@color/rc_dim"
+                            android:textSize="@dimen/text_cap" />
                     </LinearLayout>
                 </LinearLayout>
 
