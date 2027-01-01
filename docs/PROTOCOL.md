@@ -70,6 +70,7 @@ Receiver replay protection: a 4096-packet sliding window rejects duplicate and o
 | 0x2A | AUDIO_CONFIG | phone -> host | `<u16 bitrate_kbps, u8 channels, u8 reserved>` |
 | 0x2B | CAPTURE_SIZE | phone -> host | `<u16 width, u16 height>`: 0, 0 = native size |
 | 0x2C | CAPTURE_SIZE_RESULT | host -> phone | `<u16 width, u16 height, u8 status>`: 0 ok, 1 not supported, 2 bad |
+| 0x2D | CLIPBOARD_ACK | host -> phone | `<u8 status>` answer to CLIPBOARD_SET: 0 ok, 1 unavailable or failed |
 
 ### Monitors (#64)
 
@@ -333,8 +334,23 @@ text is cut from the end on a UTF-8 character boundary, so a multi-byte
 character is never split. The limit applies to both directions and fits one
 datagram (20 header + 16 tag + 1 status + 8192 text = 8229 bytes).
 
-There is no retry for clipboard packets: the phone sends `CLIPBOARD_SET` or
-`CLIPBOARD_GET` once. A lost reply means the user taps the button again.
+Ack and one retry (#127):
+
+- The host answers a non-empty `CLIPBOARD_SET` with `CLIPBOARD_ACK` after it
+  tries to write the laptop clipboard. `status` is 0 when the text is on the
+  laptop clipboard and 1 when the clipboard is not available or the write
+  failed (same status values as `CLIPBOARD_DATA`).
+- `CLIPBOARD_GET` is answered by `CLIPBOARD_DATA`, so that reply is its ack.
+- The phone sends a clipboard request once. If no ack arrives within 300 ms,
+  or within the last measured ping RTT when that is longer, it resends the same
+  request once with a new packet `seq`. It never retries more than once for one
+  request. A new button tap starts a new request.
+- The host treats a repeated request as a new one: `CLIPBOARD_SET` writes the
+  text again and sends `CLIPBOARD_ACK` again; `CLIPBOARD_GET` reads the
+  clipboard again and sends `CLIPBOARD_DATA` again. No extra dedupe is needed.
+- An old host does not send `CLIPBOARD_ACK`. A new phone then retries
+  `CLIPBOARD_SET` once and stops. An old phone ignores the unknown type 0x2D and
+  works without a retry.
 
 Laptop backends: Windows uses `user32` clipboard calls (`OpenClipboard`,
 `GetClipboardData`, `SetClipboardData`) through `ctypes`; X11 uses `xclip
@@ -491,6 +507,7 @@ overrides the saved value for that run.
 | Idle payload `<u8>` | `protocol.py` | `Protocol.kt` |
 | Private payload `<u8>` | `protocol.py` | `Protocol.kt` |
 | Clipboard payloads `<u8 status, utf8>` / 8192-byte cut | `protocol.py` | `Protocol.kt` |
+| Clipboard ack `<u8 status>` and one retry (`CLIPBOARD_ACK` 0x2D) | `protocol.py`, `client.py` | `Protocol.kt`, `RemoteSession.kt` |
 | Key codes (X11 keysyms, F1..F24, media keys) | `inputs.py` | `Protocol.kt` |
 
-Verified by `android/app/src/test/java/com/example/remotecontrol/ProtocolVectorsTest.kt` (23 JVM tests) against vectors from `agent/tools/gen_vectors.py`: the Kotlin master key, HKDF session and wake keys, sealed `HELLO` bytes, opened `HELLO_ACK`, reassembled video fragments, all input encoders, the idle payload, the clipboard text payloads and the wake packets (a byte-identical sealed `T_WAKE` / `T_WAKE_ACK` and the opened Python wake packets) match the Python implementation exactly. Rerun `gen_vectors.py` and the Android tests after any protocol change. What remains unverified is Android framework behavior on a device (MediaCodec, sockets, service).
+Verified by `android/app/src/test/java/com/example/remotecontrol/ProtocolVectorsTest.kt` (23 JVM tests) against vectors from `agent/tools/gen_vectors.py`: the Kotlin master key, HKDF session and wake keys, sealed `HELLO` bytes, opened `HELLO_ACK`, reassembled video fragments, all input encoders, the idle payload, the clipboard text and ack payloads and the wake packets (a byte-identical sealed `T_WAKE` / `T_WAKE_ACK` and the opened Python wake packets) match the Python implementation exactly. Rerun `gen_vectors.py` and the Android tests after any protocol change. What remains unverified is Android framework behavior on a device (MediaCodec, sockets, service).

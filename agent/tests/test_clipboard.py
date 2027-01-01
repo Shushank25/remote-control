@@ -1,8 +1,10 @@
 """Clipboard text packets and laptop clipboard backends."""
 from __future__ import annotations
 
+import socket
 import subprocess
 import sys
+import threading
 import time
 
 import pytest
@@ -21,11 +23,19 @@ from remotecontrol.protocol import (
     CLIPBOARD_MAX_BYTES,
     CLIPBOARD_STATUS_ERROR,
     CLIPBOARD_STATUS_OK,
+    HEADER_SIZE,
+    T_CLIPBOARD_ACK,
+    T_CLIPBOARD_DATA,
+    T_CLIPBOARD_GET,
+    T_CLIPBOARD_SET,
     ProtocolError,
     encode_clipboard_text,
+    pack_clipboard_ack,
     pack_clipboard_data,
     truncate_utf8,
+    unpack_clipboard_ack,
     unpack_clipboard_data,
+    unpack_header,
 )
 
 from .helpers import make_host, wait_until
@@ -129,11 +139,79 @@ def test_unavailable_clipboard_raises():
         clip.write("x")
 
 
-def _connect(host):
+class _PacketProxy:
+    """UDP proxy that records packet types and drops listed (direction, type) once."""
+
+    def __init__(self, host_addr, drop=None):
+        self.host_addr = host_addr
+        self.drop = list(drop or [])
+        self.client_addr = None
+        self.seen = []
+        self.sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        self.sock.bind(("127.0.0.1", 0))
+        self.sock.settimeout(0.05)
+        self.port = self.sock.getsockname()[1]
+        self._stop = threading.Event()
+        self._thread = threading.Thread(target=self._loop, daemon=True)
+
+    def start(self):
+        self._thread.start()
+        return self
+
+    def stop(self):
+        self._stop.set()
+        self._thread.join(timeout=2)
+        try:
+            self.sock.close()
+        except OSError:
+            pass
+
+    def count(self, direction, ptype):
+        return sum(1 for d, t in self.seen if d == direction and t == ptype)
+
+    def _loop(self):
+        while not self._stop.is_set():
+            try:
+                data, addr = self.sock.recvfrom(65535)
+            except socket.timeout:
+                continue
+            except OSError:
+                break
+            if addr == self.host_addr:
+                direction, target = "down", self.client_addr
+            else:
+                direction, target = "up", self.host_addr
+                self.client_addr = addr
+            if len(data) >= HEADER_SIZE:
+                ptype = unpack_header(data).type
+                self.seen.append((direction, ptype))
+                if (direction, ptype) in self.drop:
+                    self.drop.remove((direction, ptype))
+                    continue
+            if target is not None:
+                self.sock.sendto(data, target)
+
+
+def _connect(host, port=None):
     host.start()
-    client = PhoneClient("127.0.0.1", host.address[1], host.code, host.host_id.hex(), decode=False)
+    client = PhoneClient(
+        "127.0.0.1",
+        port if port is not None else host.address[1],
+        host.code,
+        host.host_id.hex(),
+        decode=False,
+    )
     assert client.connect(3.0)
     return client
+
+
+def _pump_until(client, predicate, timeout_s=2.0):
+    deadline = time.monotonic() + timeout_s
+    while time.monotonic() < deadline:
+        client.poll(0.02)
+        if predicate():
+            return True
+    return predicate()
 
 
 def _wait_reply(client, expected, timeout_s=2.0):
@@ -188,4 +266,106 @@ def test_get_reports_unavailable_clipboard():
         assert _wait_reply(client, [(CLIPBOARD_STATUS_ERROR, "")])
     finally:
         client.close(send_close=False)
+        host.stop()
+
+
+def test_clipboard_ack_payloads():
+    assert pack_clipboard_ack(CLIPBOARD_STATUS_OK) == b"\x00"
+    assert pack_clipboard_ack(CLIPBOARD_STATUS_ERROR) == b"\x01"
+    assert unpack_clipboard_ack(b"\x00") == CLIPBOARD_STATUS_OK
+    assert unpack_clipboard_ack(b"\x01") == CLIPBOARD_STATUS_ERROR
+    with pytest.raises(ValueError):
+        pack_clipboard_ack(9)
+    with pytest.raises(ProtocolError):
+        unpack_clipboard_ack(b"")
+    with pytest.raises(ProtocolError):
+        unpack_clipboard_ack(b"\x00\x00")
+    with pytest.raises(ProtocolError):
+        unpack_clipboard_ack(b"\x09")
+
+
+def test_host_acks_clipboard_set_and_reports_failure():
+    host = make_host()
+    host.clipboard = MemoryClipboard("")
+    client = _connect(host)
+    try:
+        client.send_clipboard("phone ack")
+        assert _pump_until(client, lambda: client.clipboard_acks == [CLIPBOARD_STATUS_OK])
+        assert host.clipboard.text == "phone ack"
+        assert host.stats_snapshot()["clipboard_sets"] == 1
+    finally:
+        client.close(send_close=False)
+        host.stop()
+
+    host = make_host()
+    host.clipboard = UnavailableClipboard("xclip not found")
+    client = _connect(host)
+    try:
+        client.send_clipboard("phone ack")
+        assert _pump_until(
+            client, lambda: client.clipboard_acks == [CLIPBOARD_STATUS_ERROR]
+        )
+        assert host.stats_snapshot()["clipboard_sets"] == 0
+    finally:
+        client.close(send_close=False)
+        host.stop()
+
+
+def test_clipboard_set_retries_once_when_ack_is_lost():
+    host = make_host()
+    host.clipboard = MemoryClipboard("")
+    proxy = _PacketProxy(host.address, drop=[("down", T_CLIPBOARD_ACK)]).start()
+    client = _connect(host, port=proxy.port)
+    try:
+        client.send_clipboard("retry me")
+        assert _pump_until(client, lambda: client.clipboard_acks == [CLIPBOARD_STATUS_OK])
+        assert host.clipboard.text == "retry me"
+        assert host.stats_snapshot()["clipboard_sets"] == 2
+        assert proxy.count("up", T_CLIPBOARD_SET) == 2
+        assert proxy.count("down", T_CLIPBOARD_ACK) == 2
+    finally:
+        client.close(send_close=False)
+        proxy.stop()
+        host.stop()
+
+
+def test_clipboard_get_retries_once_when_reply_is_lost():
+    host = make_host()
+    host.clipboard = MemoryClipboard("from laptop")
+    proxy = _PacketProxy(host.address, drop=[("down", T_CLIPBOARD_DATA)]).start()
+    client = _connect(host, port=proxy.port)
+    try:
+        client.request_clipboard()
+        assert _pump_until(
+            client, lambda: client.clipboard_replies == [(CLIPBOARD_STATUS_OK, "from laptop")]
+        )
+        assert host.stats_snapshot()["clipboard_gets"] == 2
+        assert proxy.count("up", T_CLIPBOARD_GET) == 2
+        assert proxy.count("down", T_CLIPBOARD_DATA) == 2
+    finally:
+        client.close(send_close=False)
+        proxy.stop()
+        host.stop()
+
+
+def test_clipboard_retry_stops_after_one_resend():
+    host = make_host()
+    host.clipboard = MemoryClipboard("")
+    proxy = _PacketProxy(
+        host.address, drop=[("up", T_CLIPBOARD_SET), ("up", T_CLIPBOARD_SET)]
+    ).start()
+    client = _connect(host, port=proxy.port)
+    try:
+        client.send_clipboard("lost twice")
+        # Wait past the retry and the pending cleanup window.
+        deadline = time.monotonic() + 1.0
+        while time.monotonic() < deadline:
+            client.poll(0.02)
+        assert proxy.count("up", T_CLIPBOARD_SET) == 2
+        assert client.clipboard_acks == []
+        assert client.pending_clipboard == {}
+        assert host.stats_snapshot()["clipboard_sets"] == 0
+    finally:
+        client.close(send_close=False)
+        proxy.stop()
         host.stop()

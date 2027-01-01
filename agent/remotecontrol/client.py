@@ -41,6 +41,7 @@ from .protocol import (
     T_AUDIO_STATE,
     T_CAPTURE_SIZE,
     T_CAPTURE_SIZE_RESULT,
+    T_CLIPBOARD_ACK,
     T_CLIPBOARD_DATA,
     T_CLIPBOARD_GET,
     T_CLIPBOARD_SET,
@@ -79,6 +80,7 @@ from .protocol import (
     unpack_audio,
     unpack_audio_state,
     unpack_capture_size_result,
+    unpack_clipboard_ack,
     unpack_clipboard_data,
     unpack_header,
     unpack_hello_ack,
@@ -99,9 +101,29 @@ CLIENT_CODECS = (CODEC_H264, CODEC_HEVC)
 INPUT_RESEND_MS = 30.0
 INPUT_MAX_ATTEMPTS = 6
 
+# Clipboard retry (#127): one send plus one retry.
+CLIPBOARD_RETRY_MIN_MS = 300.0
+CLIPBOARD_MAX_ATTEMPTS = 2
+
+
+def clipboard_retry_ms(ping_ms: float) -> float:
+    """Wait at least 300 ms, and at least one ping RTT when known (#127)."""
+    if ping_ms is None or ping_ms != ping_ms or ping_ms <= 0.0:
+        return CLIPBOARD_RETRY_MIN_MS
+    return max(CLIPBOARD_RETRY_MIN_MS, float(ping_ms))
+
 
 @dataclass
 class _PendingInput:
+    payload: bytes
+    first_sent_ns: int
+    last_sent_ns: int
+    attempts: int = 1
+
+
+@dataclass
+class _PendingClipboard:
+    kind: str
     payload: bytes
     first_sent_ns: int
     last_sent_ns: int
@@ -188,6 +210,8 @@ class PhoneClient:
         self.pongs = 0
         self.cursor_updates = 0
         self.clipboard_replies: List[tuple] = []
+        self.clipboard_acks: List[int] = []
+        self.pending_clipboard: Dict[str, _PendingClipboard] = {}
         self.last_pong_rtt_ms = 0.0
         # Feedback to the host (T_STATS) once per feedback_period_s.
         self.feedback_period_s = 0.25
@@ -445,15 +469,47 @@ class PhoneClient:
             self.c2h.seal(T_CAPTURE_SIZE, pack_capture_size(width, height)), self.host_addr
         )
 
+    def _send_clipboard(self, kind: str, payload: bytes) -> None:
+        if self.host_addr is None:
+            return
+        now = time.monotonic_ns()
+        ptype = T_CLIPBOARD_SET if kind == "set" else T_CLIPBOARD_GET
+        self.sock.sendto(self.c2h.seal(ptype, payload), self.host_addr)
+        self.pending_clipboard[kind] = _PendingClipboard(
+            kind, payload, now, now
+        )
+
     def send_clipboard(self, text: str) -> int:
         """Put text on the laptop clipboard. Returns bytes sent (<= 8192)."""
         payload = encode_clipboard_text(text)
-        self.sock.sendto(self.c2h.seal(T_CLIPBOARD_SET, payload), self.host_addr)
+        self._send_clipboard("set", payload)
         return len(payload)
 
     def request_clipboard(self) -> None:
         """Ask the host for the laptop clipboard text (T_CLIPBOARD_DATA reply)."""
-        self.sock.sendto(self.c2h.seal(T_CLIPBOARD_GET, b""), self.host_addr)
+        self._send_clipboard("get", b"")
+
+    def _pump_clipboard(self) -> None:
+        """Resend one lost clipboard request once (#127)."""
+        if not self.pending_clipboard or self.host_addr is None:
+            return
+        now = time.monotonic_ns()
+        ping_ms = self.last_pong_rtt_ms if self.pongs > 0 else 0.0
+        retry_ns = int(clipboard_retry_ms(ping_ms) * 1e6)
+        for kind in list(self.pending_clipboard):
+            p = self.pending_clipboard[kind]
+            if now - p.last_sent_ns < retry_ns:
+                continue
+            if p.attempts >= CLIPBOARD_MAX_ATTEMPTS:
+                del self.pending_clipboard[kind]
+                continue
+            p.attempts += 1
+            p.last_sent_ns = now
+            ptype = T_CLIPBOARD_SET if kind == "set" else T_CLIPBOARD_GET
+            try:
+                self.sock.sendto(self.c2h.seal(ptype, p.payload), self.host_addr)
+            except OSError:
+                del self.pending_clipboard[kind]
 
     # -- receive -----------------------------------------------------------
     def _request_keyframe(self) -> None:
@@ -595,14 +651,22 @@ class PhoneClient:
                     self.audio_state = unpack_audio_state(payload)
                 except ProtocolError:
                     pass
+            elif t == T_CLIPBOARD_ACK:
+                try:
+                    self.clipboard_acks.append(unpack_clipboard_ack(payload))
+                    self.pending_clipboard.pop("set", None)
+                except ProtocolError:
+                    pass
             elif t == T_CLIPBOARD_DATA:
                 try:
                     self.clipboard_replies.append(unpack_clipboard_data(payload))
+                    self.pending_clipboard.pop("get", None)
                 except ProtocolError:
                     pass
             elif t == T_STATS:
                 pass
         self._pump_input()
+        self._pump_clipboard()
         self._maybe_send_idle()
         self._maybe_adapt()
         self._maybe_send_feedback()

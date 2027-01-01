@@ -55,6 +55,7 @@ T_PRIVATE = 0x1C  # phone <-> host: <u8 on> private mode state
 T_CLIPBOARD_SET = 0x1D  # phone -> host: UTF-8 clipboard text (max 8192 bytes)
 T_CLIPBOARD_GET = 0x1E  # phone -> host: empty; ask for the laptop clipboard
 T_CLIPBOARD_DATA = 0x1F  # host -> phone: <u8 status> + UTF-8 clipboard text
+T_CLIPBOARD_ACK = 0x2D  # host -> phone: <u8 status> ack for T_CLIPBOARD_SET (#127)
 T_WAKE = 0x20  # phone -> wake helper: <u64 unix_time_ns><16-byte nonce>
 T_WAKE_ACK = 0x21  # wake helper -> phone: <16-byte nonce><u8 state><u8 reserved>
 
@@ -554,6 +555,23 @@ def unpack_clipboard_data(payload: bytes) -> Tuple[int, str]:
     if status not in (CLIPBOARD_STATUS_OK, CLIPBOARD_STATUS_ERROR):
         raise ProtocolError(f"unknown clipboard status {status}")
     return status, payload[1:].decode("utf-8", "replace")
+
+
+def pack_clipboard_ack(status: int) -> bytes:
+    """Payload for T_CLIPBOARD_ACK: <u8 status> for T_CLIPBOARD_SET (#127)."""
+    if status not in (CLIPBOARD_STATUS_OK, CLIPBOARD_STATUS_ERROR):
+        raise ValueError("unknown clipboard status")
+    return bytes([status])
+
+
+def unpack_clipboard_ack(payload: bytes) -> int:
+    """Return the status from a T_CLIPBOARD_ACK payload."""
+    if len(payload) != 1:
+        raise ProtocolError("bad clipboard ack payload size")
+    status = payload[0]
+    if status not in (CLIPBOARD_STATUS_OK, CLIPBOARD_STATUS_ERROR):
+        raise ProtocolError(f"unknown clipboard status {status}")
+    return status
 
 
 # --------------------------------------------------------------------------

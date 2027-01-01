@@ -21,6 +21,35 @@ fun inputResendNs(pingMs: Double): Long {
     return max(INPUT_RESEND_MIN_NS, (pingMs * 1_000_000.0).toLong())
 }
 
+/** Clipboard resend delay: at least 300 ms, and at least one ping RTT when known (#127). */
+const val CLIPBOARD_RETRY_MIN_NS = 300_000_000L
+
+/** One send plus one retry for a clipboard request (#127). */
+const val CLIPBOARD_MAX_ATTEMPTS = 2
+
+fun clipboardRetryNs(pingMs: Double): Long {
+    if (pingMs.isNaN() || pingMs <= 0.0) return CLIPBOARD_RETRY_MIN_NS
+    return max(CLIPBOARD_RETRY_MIN_NS, (pingMs * 1_000_000.0).toLong())
+}
+
+/** One in-flight clipboard packet: retries once when no ack arrives (#127). */
+class ClipboardRetry(val payload: ByteArray, firstSentNs: Long) {
+    var lastSentNs: Long = firstSentNs
+        private set
+    var attempts: Int = 1
+        private set
+
+    fun retryDue(nowNs: Long, retryNs: Long): Boolean =
+        attempts < CLIPBOARD_MAX_ATTEMPTS && nowNs - lastSentNs >= retryNs
+
+    fun markRetry(nowNs: Long) {
+        if (attempts < CLIPBOARD_MAX_ATTEMPTS) {
+            attempts += 1
+            lastSentNs = nowNs
+        }
+    }
+}
+
 /** Video stall watchdog: true when no video arrived for 3 s and the phone
  *  is not idle. While idle the host sends no frames on purpose (T_IDLE),
  *  so the watchdog is off. */
@@ -54,6 +83,9 @@ class RemoteSession(
 
         /** Reply to requestClipboard(): status 0 = ok, 1 = laptop clipboard unavailable. */
         fun onClipboard(status: Int, text: String)
+
+        /** Ack for sendClipboardText(): status 0 = set, 1 = laptop clipboard unavailable (#127). */
+        fun onClipboardAck(status: Int) {}
 
         /** Reply to requestRotateCode(): the new pairing code. */
         fun onRotateCodeResult(newCode: String)
@@ -208,6 +240,9 @@ class RemoteSession(
     private var pendingClipboardSet: ByteArray? = null
     @Volatile
     private var pendingClipboardGet = false
+    private val clipboardLock = Any()
+    private var clipboardSetOut: ClipboardRetry? = null
+    private var clipboardGetOut: ClipboardRetry? = null
 
     @Volatile
     private var pendingRotateCode = false
@@ -666,9 +701,18 @@ class RemoteSession(
                 }
             }
             T_CURSOR -> cursorUpdates += 1
+            T_CLIPBOARD_ACK -> {
+                try {
+                    val status = unpackClipboardAck(payload)
+                    synchronized(clipboardLock) { clipboardSetOut = null }
+                    listener.onClipboardAck(status)
+                } catch (_: Exception) {
+                }
+            }
             T_CLIPBOARD_DATA -> {
                 try {
                     val (status, text) = unpackClipboardData(payload)
+                    synchronized(clipboardLock) { clipboardGetOut = null }
                     listener.onClipboard(status, text)
                 } catch (_: Exception) {
                 }
@@ -917,6 +961,10 @@ class RemoteSession(
             val clipSet = pendingClipboardSet
             if (clipSet != null) {
                 pendingClipboardSet = null
+                val clipNow = System.nanoTime()
+                synchronized(clipboardLock) {
+                    clipboardSetOut = ClipboardRetry(clipSet, clipNow)
+                }
                 try {
                     sendRaw(c2h.seal(T_CLIPBOARD_SET, clipSet))
                 } catch (_: Exception) {
@@ -924,6 +972,10 @@ class RemoteSession(
             }
             if (pendingClipboardGet) {
                 pendingClipboardGet = false
+                val clipNow = System.nanoTime()
+                synchronized(clipboardLock) {
+                    clipboardGetOut = ClipboardRetry(ByteArray(0), clipNow)
+                }
                 try {
                     sendRaw(c2h.seal(T_CLIPBOARD_GET, ByteArray(0)))
                 } catch (_: Exception) {
@@ -1012,6 +1064,30 @@ class RemoteSession(
                 sendIdle(true)
             }
             maybeAdapt(now)
+            // #127: resend a lost clipboard request once when no ack arrives.
+            val clipRetryNs = clipboardRetryNs(pingMs)
+            val clipDue = ArrayList<Pair<Int, ClipboardRetry>>()
+            synchronized(clipboardLock) {
+                val setRetry = clipboardSetOut
+                if (setRetry != null && setRetry.retryDue(now, clipRetryNs)) {
+                    setRetry.markRetry(now)
+                    clipboardSetOut = null
+                    clipDue.add(0 to setRetry)
+                }
+                val getRetry = clipboardGetOut
+                if (getRetry != null && getRetry.retryDue(now, clipRetryNs)) {
+                    getRetry.markRetry(now)
+                    clipboardGetOut = null
+                    clipDue.add(1 to getRetry)
+                }
+            }
+            for ((kind, p) in clipDue) {
+                try {
+                    if (kind == 0) sendRaw(c2h.seal(T_CLIPBOARD_SET, p.payload))
+                    else sendRaw(c2h.seal(T_CLIPBOARD_GET, p.payload))
+                } catch (_: Exception) {
+                }
+            }
             // #48: at least one RTT, so a slow link does not resend every input.
             val resendNs = inputResendNs(pingMs)
             val due = ArrayList<Pair<Int, PendingInput>>()
