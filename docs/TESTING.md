@@ -90,7 +90,7 @@ adb install -r android/app/build/outputs/apk/debug/app-debug.apk
 
 | `test_injector.py` | 13 | Recorder, factory, X11 keysym -> Windows virtual-key map (F1..F12, F13..F24, media keys #139), non-Windows guard, bad backend, xdotool guard, modifier order and combos (Ctrl+C, Alt+Tab, Shift+Ctrl, Win/F keys #59, shortcuts #256) |
 
-| `test_monitor.py` | 13 | `--monitor` (#64) with a fake `mss` and a fake `dxcam` of two monitors: the number reaches the capture, a number that does not exist is an error, the pointer lands on the shared monitor, the SendInput position comes back to the same pixel, the host option, capture size switch to 720p, back to native and bad size rejected (#259) |
+| `test_monitor.py` | 19 | `--monitor` (#64) with a fake `mss` and a fake `dxcam` of two monitors: the number reaches the capture, a number that does not exist is an error, the pointer lands on the shared monitor, the SendInput position comes back to the same pixel, the host option, capture size switch to 720p, back to native and bad size rejected (#259), DXGI probe reason (last error line, crash code with no text, timeout), `auto` prints why it uses mss and prints nothing when DXGI works |
 
 | `test_relay.py` | 7 | Register/join address exchange, forwarding both directions, unknown room error |
 | `test_relay_e2e.py` | 3 | Relay path end to end (#198): host and client stream frames and input through the relay, wrong room and wrong pairing code are rejected, host `--relay` / `--room` flags parse |
@@ -133,7 +133,7 @@ adb install -r android/app/build/outputs/apk/debug/app-debug.apk
 | `test_pacer.py` | 3 | Video pacer: bad inputs and one datagram send at once, a frame is spread within 25 % of the frame period and small gaps use batches with a 1 ms wait, datagrams go out in order with a wait only between batches |
 | `test_window.py` | 14 | Desktop host window: code and host id format, long pairing token fits the minimum width, quality names, QR rows, state payload with the real port, D1 to D5 page HTML, bridge actions (rotate, copy, end session, pause, restart, stop), close-to-tray semantics, tray menu items with and without a window, start-at-login shortcut check |
 
-Total: 318 tests. One test skips on Windows (the non-Windows injector guard).
+Total: 324 tests. One test skips on Windows (the non-Windows injector guard).
 
 
 ### End-to-end tests over real loopback UDP
@@ -202,6 +202,7 @@ rig below.
 
 | Network emulator | `netem_demo.py`: 720p60 5 s through 20 ms delay +-5 ms jitter, 0.2% loss | 277 frames (55.4 fps), 7 dropped, 8 keyframes, e2e p50 38.6 ms, p99 65.8 ms, input RTT p50 45.3 ms, 0 inputs lost |
 
+| Second host with DXGI busy | Windows laptop, two hosts at once. The user host (UDP 47800) held the DXGI screen capture. A test host started with `--capture auto` on UDP 47831 (code `test1234`, log in a temp folder). | **Found, then fixed, 2027-01-01.** A second DXGI capture opened, but DXGI gave no frame: `AcquireNextFrame` with timeout 0 or 1000 ms answered `0x887A0027` (`DXGI_ERROR_WAIT_TIMEOUT`) on every try for 4 s, while `mss` showed the screen changing (5270 pixels over 1 s). The probe threw the child error away and only returned False, so `create_capture("auto")` used `mss` with no message. The probe now keeps the child error text, and `auto` prints `[host] DXGI capture is not used on monitor 0: RuntimeError: DXGI gave no frame: another app may hold the screen capture, or the screen is locked. Using mss capture instead.` This line was seen on the real second host run. A clean run with DXGI free was not redone after the change. |
 | QR scan on a real phone | Debug APK on a Xiaomi phone (Android 12, MIUI 14) on mobile data, laptop on a different network, both on Tailscale. QR image shown on a second screen, phone camera scanned it in the app. | **Pass, 2026-12-28.** Camera preview stayed upright in portrait and landscape. The scan filled the fields (code, host id, address, port, MAC) with the laptop Tailscale address. The app connected: host log showed `client connected` and frames and inputs flowed. |
 
 | QR scan on the same Wi-Fi LAN | Debug APK on the same Xiaomi phone (Android 12, MIUI 14) and the laptop on the same Wi-Fi network, no Tailscale. Host showed the `--qr` image on the laptop screen; the phone camera scanned it in the app. | **Pass, 2026-12-28.** The scan filled the fields with the laptop LAN address. The app connected: host log showed `client connected` from the phone Wi-Fi address and frames flowed (68370 to 68727). A later QR scan session on the same LAN applied touch input: phone taps sent left clicks (left down/up 288 to 292, moves 3117 to 3123, inputs 3733 to 3747; keys stayed 30). Frames flowed (72047 to 86424). |

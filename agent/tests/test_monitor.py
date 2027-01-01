@@ -207,3 +207,61 @@ def test_capture_size_switch_and_native():
         c.close()
     finally:
         host.stop()
+
+
+def test_probe_reason_uses_the_last_error_line():
+    nl = chr(10)
+    text = "line one" + nl + "RuntimeError: no frame" + nl
+    assert capture._probe_reason(1, text) == "RuntimeError: no frame"
+
+
+def test_probe_reason_reports_a_crash_code_without_text():
+    assert "0xC0000409" in capture._probe_reason(0xC0000409, "")
+
+
+def test_dxgi_probe_keeps_the_child_reason(monkeypatch):
+    def run(*args, **kwargs):
+        return types.SimpleNamespace(returncode=1, stderr="RuntimeError: DXGI gave no frame")
+
+    monkeypatch.setattr(capture.subprocess, "run", run)
+    monkeypatch.setattr(capture, "_DXGI_PROBE", {})
+    ok, reason = capture.dxgi_probe(0)
+    assert not ok and reason == "RuntimeError: DXGI gave no frame"
+    assert capture.dxgi_available(0) is False
+
+
+def test_dxgi_probe_reports_a_timeout(monkeypatch):
+    def run(*args, **kwargs):
+        raise capture.subprocess.TimeoutExpired(args[0], 15)
+
+    monkeypatch.setattr(capture.subprocess, "run", run)
+    monkeypatch.setattr(capture, "_DXGI_PROBE", {})
+    ok, reason = capture.dxgi_probe(2)
+    assert not ok and "15 s" in reason
+
+
+def test_auto_capture_says_why_it_uses_mss(monkeypatch, capsys):
+    class FakeMss:
+        def __init__(self, monitor):
+            self.width = self.height = 16
+
+    monkeypatch.setattr(capture.sys, "platform", "win32")
+    monkeypatch.setattr(capture, "dxgi_probe", lambda monitor: (False, "RuntimeError: DXGI gave no frame"))
+    monkeypatch.setattr(capture, "MssCapture", FakeMss)
+    cap = create_capture("auto", 16, 16, 0)
+    assert isinstance(cap, FakeMss)
+    out = capsys.readouterr().out
+    assert "DXGI gave no frame" in out and "mss" in out and "monitor 0" in out
+
+
+def test_auto_capture_says_nothing_when_dxgi_works(monkeypatch, capsys):
+    class FakeDxgi:
+        def __init__(self, monitor):
+            self.width = self.height = 16
+
+    monkeypatch.setattr(capture.sys, "platform", "win32")
+    monkeypatch.setattr(capture, "dxgi_probe", lambda monitor: (True, ""))
+    monkeypatch.setattr(capture, "DxgiCapture", FakeDxgi)
+    cap = create_capture("auto", 16, 16, 0)
+    assert isinstance(cap, FakeDxgi)
+    assert capsys.readouterr().out == ""

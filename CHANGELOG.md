@@ -60,6 +60,7 @@
 
 ### Fixed
 
+- **Visible DXGI capture fallback:** the DXGI test child now keeps its error output, and `--capture auto` prints one `[host]` line with the reason when it uses `mss` instead of DXGI. Found on this laptop: with one host already running, a second DXGI capture opens but gets no frame, and DXGI answers `AcquireNextFrame` with timeout `0x887A0027` on every try. Before this change the reason was lost and the second host switched to `mss` with no message. The error text now says that another app may hold the screen capture. 6 new tests in `test_monitor.py` (was 13); test count 324 Python. No wire change.
 - **Merge cleanup:** removed leftover duplicates from the `origin/main` merge: the unused `validCodeAndHost()` in `MainActivity.kt`, the extra `frameGate.onGap()` before `recoverDecoder()` in `RemoteSession.kt`, duplicate `MainForm` code-length and host-id rules (they now call `isValidCode`, `isValidHostId` and `parsePort`), a second doc comment over `FormError`, and a repeated #191 CHANGELOG entry.
 - **Android decoder waits for a keyframe after a frame gap:** `SessionUi.FrameGate`
   in `SessionUi.kt` holds the same rule as the Python decoder. After a frame
