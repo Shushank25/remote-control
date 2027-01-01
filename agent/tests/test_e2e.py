@@ -9,7 +9,7 @@ from remotecontrol.inputs import (
     MOUSE_LEFT,
     InputEvent,
 )
-from remotecontrol.protocol import T_INPUT
+from remotecontrol.protocol import T_INPUT, T_KEYFRAME_REQ
 from remotecontrol.stats import SampleSet, SessionStats
 
 from .helpers import LossyProxy, make_host, wait_until
@@ -184,6 +184,50 @@ def test_reconnect_with_new_session(host):
         st = c2.run(duration_s=0.8, send_inputs=False)
         assert st.frames_received >= 10
     finally:
+        c2.close()
+
+
+def test_old_session_packets_are_ignored(host):
+    """A second phone takes over; packets from the old session do nothing (#121)."""
+    c1 = _client(host)
+    c2 = _client(host)
+    try:
+        assert c1.connect(3.0)
+        first_session = c1.session
+        c1.send_input(InputEvent.key(KEY_RETURN, True))
+        assert wait_until(lambda: len(host.injector.events) >= 1, 2.0)
+
+        # The second phone connects while the first is still active.
+        assert c2.connect(3.0)
+        assert host.session == c2.session != first_session
+        applied = host.stats_snapshot()["inputs_applied"]
+        events = len(host.injector.events)
+        code = host.code
+
+        # Packets sealed for the old session: input, ping, keyframe request,
+        # idle and a rotate-code request.
+        c1.send_input(InputEvent.key(KEY_RETURN, True))
+        c1.send_ping()
+        c1.sock.sendto(c1.c2h.seal(T_KEYFRAME_REQ, b""), c1.host_addr)
+        c1.send_idle(True)
+        c1.request_rotate_code()
+        c1.poll(0.3)
+
+        # The host ignores all of them.
+        assert host.stats_snapshot()["inputs_applied"] == applied
+        assert len(host.injector.events) == events
+        assert c1.pongs == 0
+        assert host.code == code
+        assert c1.rotated_code is None
+
+        # The new session still works.
+        c2.send_input(InputEvent.key(KEY_RETURN, True))
+        assert wait_until(
+            lambda: host.stats_snapshot()["inputs_applied"] == applied + 1, 2.0
+        )
+        assert host.injector.events[-1].keysym == KEY_RETURN
+    finally:
+        c1.close(send_close=False)
         c2.close()
 
 

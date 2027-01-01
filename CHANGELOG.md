@@ -3,6 +3,7 @@
 ## 0.9.0 — unreleased
 
 ### Added
+- **Old-session packet test (#121):** new `test_e2e.py` test connects a second phone while the first is active, then sends input, ping, keyframe request, idle and rotate-code packets from the first session and checks that the host ignores them. Test count 325 Python.
 - **Android design guide follow-up:** a bad input field on the main screen now gets a 1.5 dp danger red border (`bg_input_error`). The border goes back to the plain input style when the user edits the field or sends the form again. All remaining hex colors in `UiMotion.kt` and the button drawables moved into `res/values/colors.xml` (`rc_accent_press`, `rc_accent_spot`, `rc_accent_shine`, `rc_ripple`, `rc_glare`). `docs/ANDROID_DESIGN.md` lists the new tokens and the error drawable.
 - **Video pacer:** the host now spreads the datagrams of one video frame over at most 25 % of a frame period instead of sending them in one burst, so a slow link queues less. Small gaps are grouped in batches with a 1 ms wait (OS timer step). A one-datagram frame or a bad fps sends at once. New `pacer.py`; 3 tests in `test_pacer.py`; test count 318 Python. No wire change.
 - **Higher quality ceiling:** the top quality preset (High) now asks for 8 Mbps at 60 fps, up from 4 Mbps, on both the phone and the desktop host. The protocol already accepts up to 20 Mbps, so no wire change.
