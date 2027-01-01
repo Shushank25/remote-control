@@ -174,13 +174,48 @@ Video: `File Transfer` in Quick Actions and a transfer list.
   Transfer, View Mode and Terminal. Add each button only when its step is
   merged.
 
-### D. Input modes (#262, Phase 5, no wire change)
+### D. Mouse and scroll (#262, Phase 5, no wire change or small host fix)
 Video: Input page with `Touch Mode` / `Cursor Mode`, `Tablet Touch Mode`,
 `Virtual Mouse`, `Show mouse buttons`.
-- Use the existing mouse and key messages. Add the mode switch first
-  (touch acts as mouse now; cursor mode = touch moves a pointer with a
-  tap to click). Then the optional switches. Keep touch mapping correct at
-  every zoom level. JVM tests for the mode rules and zoom mapping.
+
+Built now (direct touch): tap = left click, drag = left drag, long press =
+right click, long press + small move = drag lock, `Middle click` button in
+the Input page, two-finger vertical drag = wheel at 100% (24 px per notch),
+pinch = zoom 80%..400%, two-finger drag = pan when zoomed. The host gets
+MOUSE_MOVE, MOUSE_BUTTON and WHEEL.
+
+Gaps to build, one PR each:
+- D1. Touchpad mode (`Cursor Mode`): a switch in the Input page over the
+  current `Touch mode: Direct touch` line. In Touchpad mode a finger move
+  sends relative mouse moves (scale by a fixed factor, no absolute jump).
+  Tap = left click. Two-finger tap = right click. One-finger drag after a
+  short hold = left drag. Two-finger vertical drag = wheel. Use the existing
+  MOUSE_MOVE, MOUSE_BUTTON and WHEEL messages. Keep Direct touch as default.
+- D2. Show mouse buttons: a switch that shows Left, Right and Middle buttons
+  on the control rail while on. `Middle click` moves from the Input page to
+  these buttons. Shown only when the switch is on (#193: no dead buttons).
+- D3. Virtual mouse: a small pointer drawn on the phone from the existing
+  `T_CURSOR` echo packets (host already sends them; the app only counts
+  them today). Needed most in Touchpad mode. Draw in the video overlay, no
+  new wire message.
+- D4. Horizontal scroll: two-finger horizontal drag sends `WHEEL` with `dx`.
+  The wire format already has `dx`; the Windows injector drops it today.
+  Send `MOUSEEVENTF_HWHEEL` (`0x1000`) for `dx`, and `dy` as now. Small
+  agent PR with an injector test. An old host ignores `dx` (no crash). The
+  X11 test backend uses xdotool buttons 6 and 7 for `dx`.
+- D5. Scroll at any zoom: today two-finger drag pans when zoomed. Add
+  three-finger vertical drag = wheel at any zoom. Two-finger drag stays =
+  pan when zoomed, wheel at 100%. No wire change.
+- D6. Tablet touch mode: on a tablet screen the black bars take touches.
+  Map the whole screen to the laptop (no edge clamp inside the bars), and
+  keep zoom, pan and scroll gestures inside the bars. No wire change.
+- D7. Dedicated right click: long press works, but a short hold is hard on
+  some phones. Add a `Right click` button next to `Middle click` (same
+  pattern, uses existing MOUSE_BUTTON). No wire change.
+
+Tests: JVM tests in `SessionUiTest.kt` for the mode rules, relative move
+scale, scroll steps and zoom mapping. Python test for `dx` injection.
+Real phone check in `docs/TESTING.md` for each mode.
 
 ### E. External devices (#263, Phase 5, no wire change)
 Video: Input page rows for Gamepad, Keyboard, Mouse and Microphone, each
@@ -197,6 +232,23 @@ Video: `Quick Launch` with `+ Add`, and `Terminal` in Quick Actions.
   with tests and vectors. Read the allowlist in `HELLO_ACK` or a fetch
   message. Clear warning on the phone before first use.
 - Open with a question to the maintainer. This is the riskiest item.
+
+### G. Mouse and scroll: status and gaps
+
+Already built and tested (real phone, host wheel counter rose):
+- Direct touch: tap, drag, long press right click, drag lock, middle click.
+- Two-finger wheel scroll at 100%, pinch zoom, pan when zoomed.
+- Host: SendInput mouse move, button and wheel; WHEEL has `dx` and `dy`.
+
+Open gaps (all in D above):
+- Touchpad (relative pointer) mode, D1.
+- On-screen mouse buttons, D2.
+- Pointer drawn on the phone, D3.
+- Horizontal scroll (host drops `dx`), D4.
+- Scroll while zoomed, D5.
+- Tablet touch in the black bars, D6.
+- Right-click button, D7.
+- External mouse and keyboard on the phone, E (#263).
 
 ### Not in this plan
 - Pro items (Custom, 4K, Match Local Display, Universal Screen), auto unlock
