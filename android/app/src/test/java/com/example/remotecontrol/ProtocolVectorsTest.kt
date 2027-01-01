@@ -260,6 +260,10 @@ class ProtocolVectorsTest {
         val (status, text) = unpackClipboardData(hex("clipboard_data_ok"))
         assertEquals(CLIPBOARD_STATUS_OK, status)
         assertEquals("laptop text \u2713", text)
+        assertEquals(hexString("clipboard_ack_ok"), packClipboardAck(CLIPBOARD_STATUS_OK).toHex())
+        assertEquals(hexString("clipboard_ack_error"), packClipboardAck(CLIPBOARD_STATUS_ERROR).toHex())
+        assertEquals(CLIPBOARD_STATUS_OK, unpackClipboardAck(hex("clipboard_ack_ok")))
+        assertEquals(CLIPBOARD_STATUS_ERROR, unpackClipboardAck(hex("clipboard_ack_error")))
     }
 
     @Test

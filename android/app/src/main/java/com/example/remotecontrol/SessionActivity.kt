@@ -823,6 +823,18 @@ class SessionActivity : Activity() {
             }
         }
 
+        override fun onClipboardAck(status: Int) {
+            if (status == CLIPBOARD_STATUS_OK) return
+            mainHandler.post {
+                if (destroyed) return@post
+                Toast.makeText(
+                    this@SessionActivity,
+                    getString(R.string.clip_laptop_unavailable),
+                    Toast.LENGTH_LONG,
+                ).show()
+            }
+        }
+
         override fun onPowerResult(action: Int, status: Int) {
             mainHandler.post {
                 if (destroyed) return@post

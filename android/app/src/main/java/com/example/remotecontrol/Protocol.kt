@@ -73,6 +73,7 @@ const val T_PRIVATE = 0x1C
 const val T_CLIPBOARD_SET = 0x1D
 const val T_CLIPBOARD_GET = 0x1E
 const val T_CLIPBOARD_DATA = 0x1F
+const val T_CLIPBOARD_ACK = 0x2D  // host -> phone: <u8 status> ack for CLIPBOARD_SET (#127)
 const val T_WAKE = 0x20
 const val T_WAKE_ACK = 0x21
 const val T_ROTATE_CODE = 0x22
@@ -631,6 +632,24 @@ fun unpackClipboardData(payload: ByteArray): Pair<Int, String> {
         throw ProtocolException("unknown clipboard status $status")
     }
     return status to String(payload, 1, payload.size - 1, Charsets.UTF_8)
+}
+
+/** T_CLIPBOARD_ACK payload: <u8 status> for T_CLIPBOARD_SET (#127). Mirrors pack_clipboard_ack. */
+fun packClipboardAck(status: Int): ByteArray {
+    require(status == CLIPBOARD_STATUS_OK || status == CLIPBOARD_STATUS_ERROR) {
+        "unknown clipboard status"
+    }
+    return byteArrayOf(status.toByte())
+}
+
+/** Return the status from a T_CLIPBOARD_ACK payload. Mirrors unpack_clipboard_ack. */
+fun unpackClipboardAck(payload: ByteArray): Int {
+    if (payload.size != 1) throw ProtocolException("bad clipboard ack payload size")
+    val status = payload[0].toInt() and 0xFF
+    if (status != CLIPBOARD_STATUS_OK && status != CLIPBOARD_STATUS_ERROR) {
+        throw ProtocolException("unknown clipboard status $status")
+    }
+    return status
 }
 
 // Power actions (#50) --------------------------------------------------------
