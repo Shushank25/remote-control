@@ -145,6 +145,7 @@
     <string name="toast_rotating">Rotating the pairing code...</string>
     <string name="dlg_report_title">Connection report</string>
     <string name="toast_diagnostics_copied">Diagnostics copied</string>
+    <string name="toast_pip_unavailable">This phone cannot show the small window</string>
     <string name="key_quality">Q:%1$s</string>
     <string name="key_quality_stats">Q:%1$s %2$.0f fps %3$.0f kbps</string>
     <string name="quality_low">Low</string>
@@ -254,6 +255,10 @@
     <string name="laptop_where_port">%1$s · port %2$d</string>
     <string name="laptop_where_tailscale">%1$s · Tailscale</string>
     <string name="laptop_chevron">›</string>
+    <string name="laptop_more">⋯</string>
+    <string name="cd_more">More actions</string>
+    <string name="card_status_online">Online</string>
+    <string name="card_status_offline">Offline</string>
     <string name="pill_path_direct">Direct</string>
     <string name="pill_path_relay">Relay</string>
     <string name="pill_connected">Connected</string>
@@ -322,6 +327,10 @@
     <string name="panel_middle_click">Middle click</string>
     <string name="cd_panel_middle">Middle mouse button</string>
     <string name="panel_private_note">Blanks the laptop screen during the session.</string>
+    <string name="panel_view_only_off">View only: Off</string>
+    <string name="panel_view_only_on">View only: On</string>
+    <string name="panel_view_only_note">Video plays. The laptop cursor does not move.</string>
+    <string name="cd_panel_view_only">View only: stop touch and key input to the laptop</string>
     <string name="panel_mute_host">Mute host</string>
     <string name="panel_audio_off">Sound: Off</string>
     <string name="panel_audio_on">Sound: On</string>

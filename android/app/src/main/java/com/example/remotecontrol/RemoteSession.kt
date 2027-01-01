@@ -235,6 +235,10 @@ class RemoteSession(
         private set
     @Volatile
     private var pendingPrivate: Boolean? = null
+    /** View-only mode (#129): drop touch, mouse and key input. The idle timer
+     *  stays off so the host keeps sending video. */
+    @Volatile
+    var viewOnly = false
     // Clipboard text (#26): set by the UI thread, sent by the input thread.
     @Volatile
     private var pendingClipboardSet: ByteArray? = null
@@ -298,7 +302,7 @@ class RemoteSession(
     fun stop() {
         if (running.getAndSet(false)) {
             try {
-                sendInput { seq -> encodeInputClose(seq) }
+                sendInput(force = true) { seq -> encodeInputClose(seq) }
             } catch (_: Exception) {
             }
         }
@@ -918,9 +922,11 @@ class RemoteSession(
 
     // Input ------------------------------------------------------------------
 
-    private fun sendInput(build: (Int) -> ByteArray) {
+    private fun sendInput(force: Boolean = false, build: (Int) -> ByteArray) {
         if (!keysReady) return
         lastInputNs = System.nanoTime()
+        // View-only mode drops touch, mouse, wheel and key input (#129).
+        if (viewOnly && !force) return
         if (idle) sendIdle(false)
         val seq: Int
         val payload: ByteArray
@@ -1084,7 +1090,9 @@ class RemoteSession(
                 }
             }
             val now = System.nanoTime()
-            if (!idle && lastInputNs > 0 && now - lastInputNs > idleAfterNs) {
+            // View-only mode sends no input, so the idle timer stays off (#129).
+            if (idle && viewOnly) sendIdle(false)
+            if (SessionUi.idleDue(viewOnly, idle, lastInputNs, now, idleAfterNs)) {
                 sendIdle(true)
             }
             maybeAdapt(now)
