@@ -253,6 +253,15 @@ object PairingStore {
             .remove(KEY_QUALITY).apply()
     }
 
+    fun loadAutoLockOnLeave(ctx: Context): Boolean =
+        ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .getBoolean("auto_lock_on_leave", false)
+
+    fun saveAutoLockOnLeave(ctx: Context, on: Boolean) {
+        ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+            .putBoolean("auto_lock_on_leave", on).apply()
+    }
+
     fun save(ctx: Context, saved: Saved) {
         upsert(ctx, saved)
     }

@@ -7,7 +7,7 @@ data class QualityStep(val fps: Int, val bitrateBps: Int)
 val QUALITY_STEPS = arrayOf(
     QualityStep(20, 1_500_000),
     QualityStep(30, 2_500_000),
-    QualityStep(60, 4_000_000),
+    QualityStep(60, 8_000_000),
 )
 
 /**
