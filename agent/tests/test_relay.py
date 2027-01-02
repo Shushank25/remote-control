@@ -6,7 +6,14 @@ import socket
 import time
 
 from remotecontrol.crypto import derive_master_key, derive_relay_key, relay_room_auth
-from remotecontrol.relay import RelayClient, RelayServer
+from remotecontrol.relay import (
+    RELAY_RATE_LIMIT,
+    RELAY_RATE_WINDOW_S,
+    RelayClient,
+    RelayServer,
+)
+
+from .helpers import wait_until
 
 ROOM = "ROOM42"
 KEY = derive_relay_key(derive_master_key("relay-test-code", b"host-id-1234"))
@@ -29,6 +36,19 @@ def _no_datagram(sock, timeout_s=0.25):
             return False
         except socket.timeout:
             return True
+    finally:
+        sock.settimeout(old)
+
+
+def _recv_reply(sock, timeout_s=0.5):
+    old = sock.gettimeout()
+    sock.settimeout(timeout_s)
+    try:
+        try:
+            data, _ = sock.recvfrom(65535)
+            return json.loads(data)
+        except socket.timeout:
+            return None
     finally:
         sock.settimeout(old)
 
@@ -216,3 +236,103 @@ def test_client_ignores_forged_peer_reply_without_valid_auth():
     finally:
         client.close()
         fake_relay.close()
+
+
+class _Clock:
+    def __init__(self, start=100.0):
+        self.now = start
+
+    def __call__(self):
+        return self.now
+
+
+def test_room_expires_after_the_ttl_without_keepalive():
+    # #130: a room with no reg or join for RELAY_ROOM_TTL_S is dropped.
+    clock = _Clock()
+    relay = RelayServer(bind="127.0.0.1", port=0, monotonic=clock)
+    relay.start()
+    addr = ("127.0.0.1", relay.address[1])
+    host = RelayClient(addr, bind="127.0.0.1", relay_key=KEY)
+    s = _udp_socket()
+    try:
+        host.register(ROOM)
+        assert wait_until(lambda: ROOM in relay.rooms, 2.0)
+
+        # Keep-alive inside the TTL keeps the room.
+        clock.now += 20.0
+        host.register(ROOM)
+        time.sleep(0.1)
+        relay._expire_rooms()
+        assert ROOM in relay.rooms
+
+        # No reg or join for the TTL: the room goes away.
+        clock.now += 30.0
+        relay._expire_rooms()
+        assert ROOM not in relay.rooms
+
+        # A join for the expired room gets the same error as a missing room.
+        msg = {"t": "join", "room": ROOM, "auth": relay_room_auth(KEY, ROOM)}
+        s.sendto(json.dumps(msg).encode(), addr)
+        reply = _recv_reply(s)
+        assert reply is not None and reply["t"] == "error"
+        assert relay.forwarded == 0
+    finally:
+        host.close()
+        s.close()
+        relay.stop()
+
+
+def test_room_kept_alive_by_joins_does_not_expire():
+    clock = _Clock()
+    relay = RelayServer(bind="127.0.0.1", port=0, monotonic=clock)
+    relay.start()
+    addr = ("127.0.0.1", relay.address[1])
+    host = RelayClient(addr, bind="127.0.0.1", relay_key=KEY)
+    client = RelayClient(addr, bind="127.0.0.1", relay_key=KEY)
+    try:
+        host.register(ROOM)
+        assert wait_until(lambda: ROOM in relay.rooms, 2.0)
+        clock.now += 20.0
+        client.join(ROOM)
+        assert client.wait_peer(2.0) == host.sock.getsockname()
+        clock.now += 20.0
+        relay._expire_rooms()
+        assert ROOM in relay.rooms  # the join refreshed last_seen
+    finally:
+        host.close()
+        client.close()
+        relay.stop()
+
+
+def test_rate_limit_drops_reg_and_join_over_the_limit():
+    # #130: too many reg/join messages from one address are dropped silently.
+    clock = _Clock()
+    relay = RelayServer(bind="127.0.0.1", port=0, monotonic=clock)
+    relay.start()
+    addr = ("127.0.0.1", relay.address[1])
+    s = _udp_socket()
+    try:
+        join = {"t": "join", "room": "MISSING", "auth": "x"}
+        data = json.dumps(join).encode()
+        for _ in range(RELAY_RATE_LIMIT):
+            s.sendto(data, addr)
+            reply = _recv_reply(s)
+            assert reply is not None and reply["t"] == "error"
+
+        # Over the limit: no reply at all.
+        s.sendto(data, addr)
+        assert _no_datagram(s, 0.3)
+
+        # A reg from the same address is also dropped.
+        reg = {"t": "reg", "room": ROOM, "auth": relay_room_auth(KEY, ROOM)}
+        s.sendto(json.dumps(reg).encode(), addr)
+        time.sleep(0.1)
+        assert ROOM not in relay.rooms
+
+        # After the window passes the address is allowed again.
+        clock.now += RELAY_RATE_WINDOW_S + 1.0
+        s.sendto(json.dumps(reg).encode(), addr)
+        assert wait_until(lambda: ROOM in relay.rooms, 2.0)
+    finally:
+        s.close()
+        relay.stop()

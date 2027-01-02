@@ -501,6 +501,11 @@ match. Only the paired host and client addresses can forward datagrams.
 
 Non-JSON datagrams are forwarded between the paired host and client (fallback path). The session cipher still protects them end to end; the relay cannot read video or input.
 
+Room expiry and rate limit (#130):
+
+- A room with no `reg` or `join` for 30 s is dropped. The host `reg` every 2 s keeps a live room; an expired room gives the same `no such room` error as a missing room.
+- Each source address may send 30 `reg`/`join` messages in 10 s (a host sends about 5 in 10 s, a phone about 7 while connecting). Messages over the limit are dropped with no reply. Other control messages and forwarding are not limited.
+
 Direct path first, relay fallback:
 
 - The host runs with `--relay HOST:PORT --room CODE`. Every 2 s it sends
