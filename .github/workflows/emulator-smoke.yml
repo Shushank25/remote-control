@@ -17,6 +17,9 @@ jobs:
     name: Android emulator smoke
     runs-on: ubuntu-latest
     timeout-minutes: 45
+    env:
+      ANDROID_USER_HOME: /home/runner/.android
+      ANDROID_AVD_HOME: /home/runner/.android/avd
     steps:
       - uses: actions/checkout@v5
 
@@ -58,9 +61,18 @@ jobs:
 
       - name: Create AVD
         run: |
-          mkdir -p "$HOME/.android/avd"
+          mkdir -p "$ANDROID_AVD_HOME"
           echo no | "$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager" create avd -n rc -k "system-images;android-30;default;x86_64" --device "pixel_2" --force
-          cfg="$HOME/.android/avd/rc.avd/config.ini"
+          echo "--- avdmanager list avd ---"
+          "$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager" list avd
+          echo "--- rc.avd folder ---"
+          ls -la "$ANDROID_AVD_HOME/rc.avd" || true
+          cfg="$ANDROID_AVD_HOME/rc.avd/config.ini"
+          if [ ! -f "$cfg" ]; then
+            echo "config.ini not found at $cfg"
+            find /home/runner "$ANDROID_HOME" -name "*.ini" -path "*rc.avd*" 2>/dev/null || true
+            exit 1
+          fi
           cat >> "$cfg" <<CONF
           hw.ramSize=2048M
           hw.cpu.ncore=2
@@ -106,15 +118,15 @@ jobs:
             --no-lan-beacon --no-helper --no-update-check --duration 240 \
             > "$RUNNER_TEMP/host.log" 2>&1 &
           for i in $(seq 1 30); do
-            if grep -q "^PAIRING " "$RUNNER_TEMP/host.log" 2>/dev/null; then break; fi
+            if grep -q "PAIRING {" "$RUNNER_TEMP/host.log" 2>/dev/null; then break; fi
             sleep 1
           done
-          grep -q "^PAIRING " "$RUNNER_TEMP/host.log" || { echo "host did not start"; cat "$RUNNER_TEMP/host.log"; exit 1; }
+          grep -q "PAIRING {" "$RUNNER_TEMP/host.log" || { echo "host did not start"; cat "$RUNNER_TEMP/host.log"; exit 1; }
           cat "$RUNNER_TEMP/host.log"
 
       - name: Run smoke connect
         run: |
-          host_id="$(grep '^PAIRING ' "$RUNNER_TEMP/host.log" | head -1 | python -c "import json,sys; print(json.loads(sys.stdin.read().split('PAIRING ',1)[1])['host_id'])")"
+          host_id="$(grep 'PAIRING {' "$RUNNER_TEMP/host.log" | head -1 | python -c "import json,sys; print(json.loads(sys.stdin.read().split('PAIRING ',1)[1])['host_id'])")"
           export PATH="$ANDROID_HOME/platform-tools:$PATH"
           python scripts/android_ui_connect.py --serial emulator-5554 \
             --host 10.0.2.2 --port 47800 --code smokecode --host-id "$host_id"
@@ -137,4 +149,13 @@ jobs:
         run: |
           echo "--- host log ---"; tail -n 80 "$RUNNER_TEMP/host.log" 2>/dev/null || true
           echo "--- emulator log ---"; tail -n 50 "$RUNNER_TEMP/emu.log" 2>/dev/null || true
-          "$ANDROID_HOME/platform-tools/adb" -s emulator-5554 logcat -d | tail -n 80 || true
+          adb="$ANDROID_HOME/platform-tools/adb"
+          if "$adb" devices | grep -q "emulator-5554"; then
+            timeout 20 "$adb" -s emulator-5554 logcat -d -v threadtime > "$RUNNER_TEMP/logcat.txt" || true
+            echo "--- app and crash lines ---"
+            grep -E "remotecontrol|RemoteSession|SessionActivity|FATAL EXCEPTION|AndroidRuntime.*(FATAL|Process)|ActivityTaskManager|WIN DEATH|lowmemory|lmkd" "$RUNNER_TEMP/logcat.txt" | tail -n 120 || true
+            echo "--- logcat tail ---"
+            tail -n 40 "$RUNNER_TEMP/logcat.txt" || true
+          else
+            echo "--- no emulator-5554 device for logcat ---"
+          fi

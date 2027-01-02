@@ -89,8 +89,17 @@ def bounds_center(bounds: str) -> tuple[int, int]:
     return (x1 + x2) // 2, (y1 + y2) // 2
 
 
+def hide_keyboard(adb: Adb) -> None:
+    # The soft keyboard shrinks the window and can cover the next field, so a
+    # tap at its old bounds misses. Hide the keyboard first when it is shown.
+    if "mInputShown=true" in adb.shell("dumpsys", "input_method", check=False):
+        adb.keyevent(4)
+        time.sleep(1.0)
+
+
 def fill(adb: Adb, field: str, value: str, verify_visible: bool = True) -> None:
     for attempt in range(1, 6):
+        hide_keyboard(adb)
         nodes = adb.dump()
         if field not in nodes:
             raise RuntimeError(f"{field} not on screen")
@@ -140,6 +149,7 @@ def main(argv=None) -> int:
         fill(adb, "portInput", str(args.port))
     fill(adb, "codeInput", args.code)
     # The advanced fields (host id, MAC, helper port) start folded. Open them first.
+    hide_keyboard(adb)
     nodes = adb.dump()
     tx, ty = bounds_center(nodes["advancedToggle"]["bounds"])
     adb.tap(tx, ty)
@@ -154,7 +164,21 @@ def main(argv=None) -> int:
         time.sleep(1.5)
     if "MainActivity" not in adb.resumed():
         raise RuntimeError(f"left MainActivity after hiding keyboard: {adb.resumed()!r}")
+    # The advanced section pushes Connect below the fold on a small screen.
+    # Scroll the form down until the button is inside the screen.
+    screen_h = 0
+    m = re.search(r"Physical size: (\d+)x(\d+)", adb.shell("wm", "size", check=False))
+    if m:
+        screen_h = int(m.group(2))
     nodes = adb.dump()
+    for _ in range(8):
+        if "connectButton" in nodes:
+            _, y = bounds_center(nodes["connectButton"]["bounds"])
+            if screen_h == 0 or y < screen_h - 40:
+                break
+        adb.shell("input", "swipe", "360", "1000", "360", "500", "300")
+        time.sleep(1.0)
+        nodes = adb.dump()
     x, y = bounds_center(nodes["connectButton"]["bounds"])
     adb.tap(x, y)
     for _ in range(12):
