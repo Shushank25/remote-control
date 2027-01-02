@@ -3,6 +3,7 @@
 ## 0.10.0 — unreleased
 
 ### Added
+- **Large screens and tablets (#174):** the main screen form now stops at 560 dp and stays in the centre on a tablet or an unfolded foldable, so the fields and buttons no longer stretch across the screen. A new `res/values-sw600dp/dimens.xml` makes the session panel 380 dp wide and the right strip targets 64 dp on large screens. The Files sheet stops at 520 dp and stays centred. Direct touch still maps to the video rect, not the letterboxed window, on any aspect ratio; the video stays centred. The session keeps `sensorLandscape`, so a portrait tablet turns the session to landscape; the main screen follows the device orientation. 2 new JVM tests (1 in `WindowUiTest.kt`, 1 in `SessionUiTest.kt`); test counts 167 JVM. No wire change. Not checked on an emulator or real tablet.
 - **Private mode on Linux (#95):** private mode now blanks the screen and mutes sound on Linux too. The blanker is the same black full-screen tkinter window with the note and stop button as on Windows. Mute uses `pactl` on the default sink and falls back to `amixer` Master; if no tool works the state still changes and `[host] private mode mute: ...` goes to `host.log`. No new package. 5 new tests in `test_private_mode.py`; test counts 399 Python. No wire change.
 - **Main screen screenshot (#144):** `docs/images/saved-laptops.png` shows the main screen with a saved laptop card, and the README shows it under the session screenshot. Docs only. No code change.
 
