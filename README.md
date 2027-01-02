@@ -93,9 +93,28 @@ See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) and
 - Android 9 (API 28) or newer
 - Same Wi-Fi network as the laptop, or a Tailscale network that reaches it
 
+## Platform support
+
+The host runs on Windows, Linux (X11) and macOS. The table below shows
+which features work on each platform.
+
+| Feature | Windows | Linux (X11) | macOS |
+|---|---|---|---|
+| Screen capture | yes | yes (mss) | yes (mss) |
+| Input injection | yes | yes (xdotool) | no |
+| Clipboard sync | yes | yes (xclip) | no |
+| Tray icon / host window | yes | no | no |
+| Power actions (sleep, shutdown) | yes | no | no |
+| Audio capture | yes | no | no |
+| Private mode (blank + mute) | yes | yes | no |
+| Wake helper / autostart | yes | no | no |
+
+On Linux, see [docs/LINUX.md](docs/LINUX.md). On macOS, see
+[docs/MACOS.md](docs/MACOS.md).
+
 ## Quick start
 
-On Windows, follow the steps below. For a Linux (X11) host, see [docs/LINUX.md](docs/LINUX.md).
+On Windows, follow the steps below. For a Linux (X11) host, see [docs/LINUX.md](docs/LINUX.md). For macOS notes, see [docs/MACOS.md](docs/MACOS.md).
 
 ### 1. Set up the laptop
 
@@ -458,6 +477,8 @@ Report a security issue privately as described in [SECURITY.md](SECURITY.md).
 ## Documentation
 
 - [Architecture](docs/ARCHITECTURE.md)
+- [Linux host quick start](docs/LINUX.md)
+- [macOS host notes](docs/MACOS.md)
 - [Protocol](docs/PROTOCOL.md)
 - [Testing](docs/TESTING.md)
 - [Changelog](CHANGELOG.md)
