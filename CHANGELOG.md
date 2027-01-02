@@ -3,6 +3,7 @@
 ## 0.10.0 — unreleased
 
 ### Added
+- **Main screen screenshot (#144):** `docs/images/saved-laptops.png` shows the main screen with a saved laptop card, and the README shows it under the session screenshot. Docs only. No code change.
 
 ### Fixed
 
