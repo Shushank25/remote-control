@@ -26,11 +26,22 @@ import json
 import socket
 import threading
 import time
+from collections import deque
 from dataclasses import dataclass, field
-from typing import Dict, Optional, Tuple
+from typing import Callable, Deque, Dict, Optional, Tuple
 
 from .crypto import relay_room_auth
 from .net import open_udp, resolve_host
+
+# A room with no reg or join for this long is dropped (#130). The host sends
+# `reg` every 2 s, so 30 s is 15 missed keep-alives.
+RELAY_ROOM_TTL_S = 30.0
+# Per-address limit for reg and join control messages (#130). A normal host
+# sends about 5 reg in 10 s and a phone sends about 7 join while connecting.
+RELAY_RATE_LIMIT = 30
+RELAY_RATE_WINDOW_S = 10.0
+# Bound the per-address table so spoofed source addresses cannot grow it forever.
+RELAY_RATE_TRACK_MAX = 4096
 
 
 def encode_control(msg: dict) -> bytes:
@@ -60,11 +71,19 @@ class _Peer:
 
 
 class RelayServer:
-    def __init__(self, bind: str = "0.0.0.0", port: int = 47801):
+    def __init__(
+        self,
+        bind: str = "0.0.0.0",
+        port: int = 47801,
+        monotonic: Optional[Callable[[], float]] = None,
+    ):
         self.sock = open_udp(bind, port)
         self.sock.settimeout(0.05)
         self.address = self.sock.getsockname()
         self.rooms: Dict[str, _Peer] = {}
+        self._now = monotonic or time.monotonic
+        # Per-address reg/join times in the current window.
+        self._rate: Dict[str, Deque[float]] = {}
         self._stop = threading.Event()
         self._thread: Optional[threading.Thread] = None
         self.forwarded = 0
@@ -95,6 +114,7 @@ class RelayServer:
             try:
                 data, addr = self.sock.recvfrom(65535)
             except socket.timeout:
+                self._expire_rooms()
                 continue
             except OSError:
                 break
@@ -104,10 +124,45 @@ class RelayServer:
                 continue
             self._forward(data, addr)
 
+    def _expire_rooms(self) -> None:
+        """Drop rooms with no reg or join for RELAY_ROOM_TTL_S (#130)."""
+        now = self._now()
+        with self.lock:
+            for room in [
+                r for r, p in self.rooms.items()
+                if now - p.last_seen >= RELAY_ROOM_TTL_S
+            ]:
+                del self.rooms[room]
+
+    def _rate_limited(self, ip: str, now: float) -> bool:
+        """True if this address sent too many reg/join messages (#130).
+
+        Over the limit, the message is dropped without a reply.
+        """
+        if len(self._rate) >= RELAY_RATE_TRACK_MAX:
+            for stale in [i for i, q in self._rate.items()
+                          if not q or now - q[-1] > RELAY_RATE_WINDOW_S]:
+                del self._rate[stale]
+            while len(self._rate) >= RELAY_RATE_TRACK_MAX:
+                del self._rate[next(iter(self._rate))]
+        q = self._rate.setdefault(ip, deque())
+        while q and now - q[0] > RELAY_RATE_WINDOW_S:
+            q.popleft()
+        if len(q) >= RELAY_RATE_LIMIT:
+            return True
+        q.append(now)
+        return False
+
     def _on_control(self, msg: dict, addr: Tuple[str, int]) -> None:
         t = msg.get("t")
         room = str(msg.get("room", ""))
         auth = str(msg.get("auth", ""))
+        if t not in ("reg", "join"):
+            return
+        now = self._now()
+        if self._rate_limited(addr[0], now):
+            return
+        self._expire_rooms()
         if t == "reg" and room:
             if not auth:
                 return  # no proof of the pairing key: ignore
@@ -121,7 +176,7 @@ class RelayServer:
                         return  # a stranger cannot claim or take over the room
                     peer.auth = auth  # host rotated its code from same address
                 peer.host_addr = addr
-                peer.last_seen = time.monotonic()
+                peer.last_seen = now
                 client = peer.client_addr
                 room_auth = peer.auth
             if client:
@@ -136,7 +191,7 @@ class RelayServer:
                     self._send(addr, {"t": "error", "reason": "no such room"})
                     return
                 peer.client_addr = addr
-                peer.last_seen = time.monotonic()
+                peer.last_seen = now
                 host = peer.host_addr
                 room_auth = peer.auth
             self._send(addr, {"t": "peer", "host": list(host), "auth": room_auth})

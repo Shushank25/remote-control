@@ -92,7 +92,7 @@ adb install -r android/app/build/outputs/apk/debug/app-debug.apk
 
 | `test_monitor.py` | 19 | `--monitor` (#64) with a fake `mss` and a fake `dxcam` of two monitors: the number reaches the capture, a number that does not exist is an error, the pointer lands on the shared monitor, the SendInput position comes back to the same pixel, the host option, capture size switch to 720p, back to native and bad size rejected (#259), DXGI probe reason (last error line, crash code with no text, timeout), `auto` prints why it uses mss and prints nothing when DXGI works |
 
-| `test_relay.py` | 7 | Register/join address exchange, forwarding both directions, unknown room error |
+| `test_relay.py` | 10 | Register/join address exchange, forwarding both directions, unknown room error, room expiry after the TTL (#130), joins keeping a room alive, per-address reg/join rate limit and recovery after the window (#130) |
 | `test_relay_e2e.py` | 3 | Relay path end to end (#198): host and client stream frames and input through the relay, wrong room and wrong pairing code are rejected, host `--relay` / `--room` flags parse |
 
 | `test_e2e.py` | 8 | Handshake + 2 s stream latency budget, input injection and cursor echo, unknown and short input ignored (#139), wrong code rejected, loss recovery via dropping proxy, reconnect with a new session without closing the old one cleanly, old-session packets ignored after a second phone connects (#121), clean close stops the host |
@@ -136,7 +136,7 @@ adb install -r android/app/build/outputs/apk/debug/app-debug.apk
 | `test_pacer.py` | 3 | Video pacer: bad inputs and one datagram send at once, a frame is spread within 25 % of the frame period and small gaps use batches with a 1 ms wait, datagrams go out in order with a wait only between batches |
 | `test_window.py` | 16 | Desktop host window: code and host id format, long pairing token fits the minimum width, quality names, QR rows, state payload with the real port, D1 to D5 page HTML, bridge actions (rotate, copy, end session, pause, restart, stop), close-to-tray semantics, tray menu items with and without a window, start-at-login shortcut check, window failure line in host.log, file receive progress row (percent and clamp) and the cancel transfer bridge action (#138) |
 
-Total: 389 tests. One test skips on Windows (the non-Windows injector guard).
+Total: 392 tests. One test skips on Windows (the non-Windows injector guard).
 
 
 ### End-to-end tests over real loopback UDP

@@ -429,6 +429,9 @@ Details and limits: [docs/TESTING.md](docs/TESTING.md).
   carries an HMAC proof made with a key derived from the pairing key. A
   stranger who knows the room code cannot claim the room or join it, and data
   from unpaired addresses is dropped.
+- Relay rooms expire after 30 s with no `reg` or `join`, and each address
+  may send 30 `reg`/`join` messages in 10 s; messages over the limit are
+  dropped.
 - Known limits: no forward secrecy and no PAKE (payloads stay end-to-end
   encrypted).
 
