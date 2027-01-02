@@ -17,12 +17,14 @@ import android.os.Handler
 import android.os.Looper
 import android.text.Editable
 import android.text.TextWatcher
+import android.view.Gravity
 import android.view.LayoutInflater
 import android.view.View
 import android.view.WindowManager
 import android.widget.Button
 import android.widget.CheckBox
 import android.widget.EditText
+import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
@@ -31,6 +33,7 @@ import java.net.DatagramSocket
 import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.SocketTimeoutException
+import kotlin.math.roundToInt
 
 private data class BeaconHit(val ip: String, val info: BeaconInfo)
 
@@ -59,6 +62,13 @@ class MainActivity : Activity() {
             window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         }
         setContentView(R.layout.activity_main)
+        // #174: on a wide screen the form keeps a 560 dp column in the centre.
+        val content = findViewById<View>(R.id.mainContent)
+        val contentLp = content.layoutParams as FrameLayout.LayoutParams
+        contentLp.width = (WindowUi.formWidthDp(resources.configuration.screenWidthDp) *
+            resources.displayMetrics.density).roundToInt()
+        contentLp.gravity = Gravity.CENTER_HORIZONTAL
+        content.layoutParams = contentLp
         // #175: edge-to-edge; the scroll content stays clear of the system bars.
         EdgeToEdge.enable(window)
         EdgeToEdge.padForSystemBars(
