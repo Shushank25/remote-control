@@ -3,6 +3,7 @@
 ## 0.10.0 — unreleased
 
 ### Added
+- **First connection guide (#176):** the main screen shows a short text-only guide on first launch with the 3 steps: start the host on the laptop, scan the QR code or type the address and code, then Connect. A saved laptop skips the guide, and a new Help button opens it again. Error messages on the main screen now show a `Show help` button that opens the troubleshooting dialog, and a line above the form shows the laptop address and port that are filled in from a found host or a saved laptop. 2 new JVM tests in `MainFormTest.kt`; no wire change. Not checked on a real phone.
 - **Private mode on Linux (#95):** private mode now blanks the screen and mutes sound on Linux too. The blanker is the same black full-screen tkinter window with the note and stop button as on Windows. Mute uses `pactl` on the default sink and falls back to `amixer` Master; if no tool works the state still changes and `[host] private mode mute: ...` goes to `host.log`. No new package. 5 new tests in `test_private_mode.py`; test counts 399 Python. No wire change.
 - **Main screen screenshot (#144):** `docs/images/saved-laptops.png` shows the main screen with a saved laptop card, and the README shows it under the session screenshot. Docs only. No code change.
 
