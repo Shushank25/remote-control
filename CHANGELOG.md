@@ -3,6 +3,7 @@
 ## 0.10.0 — unreleased
 
 ### Added
+- **Private mode on Linux (#95):** private mode now blanks the screen and mutes sound on Linux too. The blanker is the same black full-screen tkinter window with the note and stop button as on Windows. Mute uses `pactl` on the default sink and falls back to `amixer` Master; if no tool works the state still changes and `[host] private mode mute: ...` goes to `host.log`. No new package. 5 new tests in `test_private_mode.py`; test counts 399 Python. No wire change.
 - **Main screen screenshot (#144):** `docs/images/saved-laptops.png` shows the main screen with a saved laptop card, and the README shows it under the session screenshot. Docs only. No code change.
 
 ### Fixed

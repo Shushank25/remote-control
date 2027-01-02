@@ -118,7 +118,7 @@ adb install -r android/app/build/outputs/apk/debug/app-debug.apk
 | `test_qr.py` | 9 | Pairing payload text and normalization, bad values rejected, QR matrix size per version, finder and timing patterns, terminal render shape and quiet zone, `pairing --qr` and `--qr-port` output, host `--qr` flag, host `--qr` loopback bind becomes `0.0.0.0` |
 | `test_update_check.py` | 9 | Auto-update check (#54): version parse with `v` prefix, numeric compare (`0.10.0` > `0.9.0`), equal/older, pre-release and bad text ignored, one-line message, checker reports a newer release, quiet on network error or same version, fetch failure returns None |
 | `test_tray.py` | 4 | Host tray state mapping (#57): state names (stopped / running / connected / paused), state to icon mapping, tooltips, and pause/resume on the host object with the `paused` stat |
-| `test_private_mode.py` | 8 | Private mode (#51): `T_PRIVATE` payload roundtrip, on/off state with fake screen blanker and muter, stop button leaves private mode, close restores screen and mute, host turns private mode on from the phone and off on disconnect |
+| `test_private_mode.py` | 13 | Private mode (#51, #95): `T_PRIVATE` payload roundtrip, on/off state with fake screen blanker and muter, stop button leaves private mode, close restores screen and mute, host turns private mode on from the phone and off on disconnect, Linux mute with `pactl` and `amixer` fallback (fake commands), missing tool keeps the state and writes to `host.log`, Linux and macOS default backends |
 | `test_clipboard.py` | 17 | Clipboard text limits, UTF-8-safe truncation, data round-trip and bad payloads, unavailable-clipboard reporting, host set/get and truncation, Wayland backend (`wl-copy` / `wl-paste`) selection, missing tools and calls (#132), `CLIPBOARD_ACK` payload and bad sizes, host ack ok/error, one retry for a lost SET ack, one retry for a lost GET reply, retry stops after one resend (#127) |
 | `test_power.py` | 6 | Power action payload round-trip, unsupported-system handling, Windows action failure reporting, phone command reaching the host, host failure status and lock on disconnect (#258) |
 | `test_smoke.py` | 1 | Host CLI streams frames to a loopback client (smoke test) |
@@ -136,7 +136,7 @@ adb install -r android/app/build/outputs/apk/debug/app-debug.apk
 | `test_pacer.py` | 3 | Video pacer: bad inputs and one datagram send at once, a frame is spread within 25 % of the frame period and small gaps use batches with a 1 ms wait, datagrams go out in order with a wait only between batches |
 | `test_window.py` | 18 | Desktop host window: code and host id format, long pairing token fits the minimum width, quality names, QR rows, state payload with the real port, D1 to D5 page HTML, bridge actions (rotate, copy, end session, pause, restart, stop), close-to-tray semantics, tray menu items with and without a window, start-at-login shortcut check, window failure line in host.log, file receive progress row (percent and clamp) and the cancel transfer bridge action (#138), the empty and error states for a stopped host, no LAN address, wake helper off and a missing capture source or screen size (H3), and the narrow layout: QR 160 px under 1120 px with two columns kept down to 1000 px (H4) |
 
-Total: 394 tests. One test skips on Windows (the non-Windows injector guard).
+Total: 399 tests. One test skips on Windows (the non-Windows injector guard).
 
 
 ### End-to-end tests over real loopback UDP
